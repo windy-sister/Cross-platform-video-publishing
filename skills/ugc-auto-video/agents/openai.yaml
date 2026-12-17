@@ -1,0 +1,3 @@
+interface:
+  display_name: "汽车 UGC 视频剪辑"
+  short_description: "根据汽车 UGC 文案和原始视频选镜、剪辑并导出可审片的成片。"

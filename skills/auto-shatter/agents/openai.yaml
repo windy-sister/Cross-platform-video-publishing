@@ -1,0 +1,4 @@
+interface:
+  display_name: "碎屏拆车秀"
+  short_description: "精简汽车解说，制作车型精模、情绪配音、冲击转场和独立封面"
+  default_prompt: "用 $auto-shatter 做一条汽车拆解短片，开场直问，用精细三维动画讲清原因，配好人声、字幕、独立 3:4 封面和发布文案。"

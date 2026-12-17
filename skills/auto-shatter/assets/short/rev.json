@@ -1,0 +1,61 @@
+{
+  "model": "rev",
+  "car": "兰博基尼 Revuelto",
+  "series": "REVUELTO    /    HYBRID",
+  "cover": [
+    "倒车也能",
+    "用四驱？"
+  ],
+  "short": "兰博基尼倒车也能用四驱吗",
+  "intro": "挂入倒挡，先出力的是车头那两台电机。路面湿滑时，第三台电机怎么帮忙？",
+  "art": "橙色车尾斜后视，夜间赛道，橙白字强调四驱。",
+  "tags": [
+    "兰博基尼",
+    "Revuelto",
+    "四驱",
+    "汽车知识",
+    "3Q智能"
+  ],
+  "accent": "#FF7228",
+  "bpm": 150,
+  "tone": "语气干脆，重音落在动作上",
+  "shots": [
+    {
+      "src": "rev.rear",
+      "head": "倒车也能|四驱？",
+      "say": "兰博基尼倒车，|也能用上四驱？",
+      "exit": "shatter",
+      "tone": "好奇，停半拍再问",
+      "action": "后电机特写，先不揭晓四驱条件"
+    },
+    {
+      "src": "rev.front",
+      "head": "前轴|双电机",
+      "say": "挂入倒挡，|前轴两台电机反转。",
+      "exit": "tunnel"
+    },
+    {
+      "src": "rev.reverse",
+      "head": "前轮|往后带",
+      "say": "一台带一个前轮，|就能把车倒出车位。",
+      "exit": "rotor"
+    },
+    {
+      "src": "rev.rear",
+      "head": "第 3 台|电机",
+      "say": "路面湿滑，|需要更多牵引力时，|变速箱上方的第三台电机就能帮忙。",
+      "exit": "split"
+    },
+    {
+      "src": "rev.awd",
+      "head": "四轮|一起倒",
+      "say": "它一带动后轮，|倒车也能变四驱。",
+      "tone": "收住语气，强调四驱"
+    }
+  ],
+  "plate": "3Q智能",
+  "credit": "配音及封面由 AI 生成，三维动画为原理示意。",
+  "sources": [
+    "https://www.lamborghini.com/en-en/news/lamborghini-lb744-new-benchmark-for-hybrid-super-sports-cars"
+  ]
+}

@@ -1,0 +1,26 @@
+素材ID,关联镜头,类型,内容,原出处,包内位置,使用范围,用途,原始文件SHA256,证据范围,来源备注
+V01,S01,视频,伞沿近景,https://www.pexels.com/video/3857990/,example/frames/umbrella/,1.20–6.20,雨水仍在滴,6b31a5c3316ff391c86b4fbd22c637edff491c7a5e1d1718f6a93c37b2ffb941,通用生活素材,见素材来源；按发布用途复核
+V02,S02,视频,车外门把手,共享库/画面素材/视频/汽车品牌/小米/YZ-116a3b072e06e296df22b66d.mp4,example/frames/handle/,0.72–4.56,一只手要去开门,116a3b072e06e296df22b66d3953ad444f36b7c6d6726408ef3b67c3322ea579,同车型车型资料,见素材来源；按发布用途复核
+V03,S03,照片,前座近景,用户车型图 XM-361,example/素材/361.jpg,整图,坐垫是接下来要保持干燥的地方,afb0f8f4d71d405f5c50902670272a18f8343b4917d9e4b9124731ef87f9caa1,同车型车型资料,原项目用户图；对外发布权待核
+V04,S04,照片,驾驶侧开门全景,用户车型图 XM-360,example/素材/360.jpg,整图,先建立前排门洞位置,6597324928b811847f77411d50d33aa8ce841971b04193b4b172afb165d12af6,同车型车型资料,原项目用户图；对外发布权待核
+V05,S05,照片,前门板实拍与原图箭头,https://club.autohome.com.cn/bbs/thread/486d6da2836a461a/112379287-1.html,example/素材/door3.jpg,帖图3,看清内把手和槽口关系,d39ac36a45d1e9f25cdcd931f561f637902c6fe957d3ad4a3ecb73898e8280f7,同车型车型资料,车主帖；独立商用／再分发许可待确认
+V06,S06,动画,折伞过程示意,example/edit.py#folded_diagram,example/edit.py,局部帧0–143,抖水、收拢、绕带，保留扣好的结果,2d1aeb25319fee4d344b969ac1cc82c7852df635df2e5e3aa34e74f7842dc89c,动作示意,见素材来源；按发布用途复核
+V07,S07,照片,收纳后示意产品图,https://club.autohome.com.cn/bbs/thread/486d6da2836a461a/112379287-1.html,example/素材/door4.jpg,帖图4,用露出的伞柄解释取用方向,d59aded8b3254e279142a54525b4f4c0a67f79d881997b1e6ce99794255bb453,同车型车型资料,车主帖；独立商用／再分发许可待确认
+V08,S08,照片,黄色腕绳实拍,https://club.autohome.com.cn/bbs/thread/486d6da2836a461a/112379287-1.html,example/素材/door2.jpg,帖图2,验证收好后还能找到把手,93831f93135e663790486da59fb4cb3b64a76fca51c5a421a26e6168a71c939e,同车型车型资料,车主帖；独立商用／再分发许可待确认
+V09,S09,照片,人手握大伞,https://www.pexels.com/photo/9835308/,example/素材/folded.jpg,整图,粗细限制；此生活图不承担槽口适配实测,066e629ee6844984e81a3173e17474c6b3e86e933bd7b39f95b44767f1ad0b64,通用生活素材,见素材来源；按发布用途复核
+V10,S10,视频,雨天从挡风玻璃看出去,共享库/画面素材/视频/通用素材/源库分类待细分/VIS-3596.mp4,example/frames/glass/,0.70–4.74,停车后雨还没停,8ae8ff3695126fbb6de6567f113cf55e585d20e418b17d67fe7e2ec7b5604cae,通用生活素材,见素材来源；按发布用途复核
+V11,S11,照片,另一角度前门内板,用户车型图 XM-367,example/素材/367.jpg,整图,由看雨切回取伞位置,e50eb54dc8ef2e0e0eb95e1a9d9afaeb3c0c4ccde98eeaf4be00cdb8e1625377,同车型车型资料,原项目用户图；对外发布权待核
+V12,S12,照片,窗边的伞,https://www.pexels.com/photo/9713420/,example/素材/home.jpg,整图,从车内转到回家场景,04fd9167dddb74f5f79cec6ba9e9f80a8feed33f25d89b1eae24a25734b7e451,通用生活素材,见素材来源；按发布用途复核
+V13,S13,照片,室内撑开的伞,https://www.pexels.com/photo/15976643/,example/素材/dry.jpg,整图,以晾干状态收尾,7d0344674a13ab097d28406d93e7a66c7522dc48b404a2aa84edf85a15049f3a,通用生活素材,见素材来源；按发布用途复核
+SFX01,S01起等,后配环境,雨声,共享库/声音素材/音效/20261112_音效采集/环境与自然/sfx-fsd-86344.wav,example/雨声.wav,0–10／0–9／0–9 秒,雨天环境,99a27db4320d7adfaa4a1e33f95484dabe6000e6ed09ce8f24591b0b361e13cc,后配,CC0 1.0
+VO01,见 SRT 与 WordBoundary,合成语音,晓晓,Edge TTS,example/人声/0.mp3,从段首按词界使用,旁白,ea6af1e235eee69ae43612ec840172791604fa8958f7cf30ac9634358bab6183,语音服务输出,账户／使用条款按发布场景核实
+VO02,见 SRT 与 WordBoundary,合成语音,晓晓,Edge TTS,example/人声/1.mp3,从段首按词界使用,旁白,c5b2c24ea8756209f7372523f72d56f13adcd9cab85f5bd7866c3ef8f2cbe226,语音服务输出,账户／使用条款按发布场景核实
+VO03,见 SRT 与 WordBoundary,合成语音,晓晓,Edge TTS,example/人声/2.mp3,从段首按词界使用,旁白,c4642fdbf83aa3f079b74a29fa56036d098906b9b335738502f43166cbe63ed1,语音服务输出,账户／使用条款按发布场景核实
+VO04,见 SRT 与 WordBoundary,合成语音,晓晓,Edge TTS,example/人声/3.mp3,从段首按词界使用,旁白,c4f61feb65cc7b0f0ce0ea0e68f90e5bb4ccec87112d7eb11477854bb80b8b14,语音服务输出,账户／使用条款按发布场景核实
+VO05,见 SRT 与 WordBoundary,合成语音,晓晓,Edge TTS,example/人声/4.mp3,从段首按词界使用,旁白,715a4c401c56240ad823c59fb2de6afcec91a7ca37cf4de1253144fabb0e101d,语音服务输出,账户／使用条款按发布场景核实
+VO06,见 SRT 与 WordBoundary,合成语音,晓晓,Edge TTS,example/人声/5.mp3,从段首按词界使用,旁白,58c20d0019df9af57661775e7585e188451a4263a80be88586bcf6ba2f02d36a,语音服务输出,账户／使用条款按发布场景核实
+VO07,见 SRT 与 WordBoundary,合成语音,晓晓,Edge TTS,example/人声/6.mp3,从段首按词界使用,旁白,7b97c8c5d35ab9fd7a8733b7616c2ac83c8a3003c08a660aa849d306a6df25c4,语音服务输出,账户／使用条款按发布场景核实
+VO08,见 SRT 与 WordBoundary,合成语音,晓晓,Edge TTS,example/人声/7.mp3,从段首按词界使用,旁白,638b949f093c6a298ecea0dcc8a8353c20f27020b9835f7403e9bab7ac5c7c6e,语音服务输出,账户／使用条款按发布场景核实
+VO09,见 SRT 与 WordBoundary,合成语音,晓晓,Edge TTS,example/人声/8.mp3,从段首按词界使用,旁白,67c73d544c79c972cde4bd40631cf7fea7c36e13f7552f00acff09fa721e21e2,语音服务输出,账户／使用条款按发布场景核实
+VO10,见 SRT 与 WordBoundary,合成语音,晓晓,Edge TTS,example/人声/9.mp3,从段首按词界使用,旁白,3a19380b9c9ccd6a95289a6d72bb89745edb817362a01db17c8c790a042ac2ee,语音服务输出,账户／使用条款按发布场景核实
+VO11,见 SRT 与 WordBoundary,合成语音,晓晓,Edge TTS,example/人声/10.mp3,从段首按词界使用,旁白,b66d39609ab76d71524162e4da62fdb72263d9c797e23319076b8bc052856bc9,语音服务输出,账户／使用条款按发布场景核实

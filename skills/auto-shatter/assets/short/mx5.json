@@ -1,0 +1,57 @@
+{
+  "model": "mx5",
+  "car": "马自达 MX-5 RF",
+  "series": "MX-5 RF    /    ROADSTER",
+  "cover": [
+    "约13秒开篷",
+    "硬顶藏哪儿？"
+  ],
+  "short": "马自达开篷后硬顶藏哪儿",
+  "intro": "车顶收起来，后备厢里的箱子用挪吗？看一次完整的开篷动作，再看座椅后方的剖面。",
+  "art": "红色硬顶车，车尾斜侧视，暖色海岸弯道，金色强调约13秒。",
+  "tags": [
+    "马自达",
+    "MX5RF",
+    "敞篷跑车",
+    "汽车设计",
+    "3Q智能"
+  ],
+  "accent": "#FFB448",
+  "bpm": 100,
+  "speed": 1,
+  "tone": "自然轻松，顺着动作讲",
+  "shots": [
+    {
+      "src": "mx5.open",
+      "progress": [
+        0,
+        0
+      ],
+      "head": "开篷要|搬行李？",
+      "say": "马自达这台小跑车，|开篷得先搬行李吗？",
+      "exit": "split",
+      "action": "闭篷侧面，先看车尾空间"
+    },
+    {
+      "src": "mx5.open",
+      "head": "开篷|约 13 秒",
+      "detail": "后段抬起 → 顶板折叠 → 后段复位",
+      "min": 13,
+      "say": "座椅后面的车顶先抬起来。|头顶的硬板叠在一起，|往座椅后方收。|后窗也跟着降下去。|最后，后段车顶落回原位。",
+      "exit": "tunnel"
+    },
+    {
+      "src": "mx5.trunk",
+      "head": "硬顶和行李|分开存放",
+      "detail": "左侧为硬顶，右侧为行李",
+      "say": "看剖面。|左边是收好的硬顶，|右边的行李，原地没动。"
+    }
+  ],
+  "plate": "3Q智能",
+  "credit": "配音及封面由 AI 生成，三维动画为原理示意。",
+  "sources": [
+    "https://newsroom.mazda.com/en/publicity/release/2016/201611/161110a.html",
+    "https://newsroom.mazda.com/en/publicity/release/2016/201603/160323b.html"
+  ],
+  "title": "马自达MX-5 RF约13秒开篷，硬顶藏哪儿？"
+}

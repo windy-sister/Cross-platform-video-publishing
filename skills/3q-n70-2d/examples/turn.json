@@ -1,0 +1,48 @@
+{
+  "section": "036   /   组件测试",
+  "frames": 229,
+  "shots": [
+    {
+      "kind": "steering",
+      "title": "后轮向哪边转",
+      "front_deg": 22,
+      "rear_deg": -6,
+      "wheelbase": 3,
+      "track": 1.7,
+      "front_fixed": true,
+      "rear_at": 0.27510917030567683,
+      "frames": 229,
+      "cues": [
+        {
+          "start": 0,
+          "end": 63,
+          "text": "现在前轮保持同样的角度"
+        },
+        {
+          "start": 63,
+          "end": 109,
+          "text": "把后轮往右拨一点"
+        },
+        {
+          "start": 118,
+          "end": 144,
+          "text": "车头向左走"
+        },
+        {
+          "start": 144,
+          "end": 181,
+          "text": "后轴同时往右带"
+        },
+        {
+          "start": 181,
+          "end": 229,
+          "text": "车身转过同一个角度"
+        }
+      ],
+      "note": "假设几何示意 · 非车型参数"
+    }
+  ],
+  "subtitles": true,
+  "narration": false,
+  "bgm": false
+}

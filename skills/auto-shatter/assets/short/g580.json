@@ -1,0 +1,66 @@
+{
+  "model": "g580",
+  "car": "奔驰 G 580",
+  "series": "G 580    /    G-TURN",
+  "cover": [
+    "原地左转",
+    "哪两轮倒转？"
+  ],
+  "short": "电动大G原地左转哪两轮倒转",
+  "intro": "车头朝上，选前轮、后轮，还是左侧两轮？看四台电机怎么配合。仅限合适的封闭越野场地及松散路面，禁止在公共道路使用。",
+  "art": "蓝色车身，碎石场地，黄绿色强调哪两轮。",
+  "tags": [
+    "奔驰G580",
+    "电动大G",
+    "越野",
+    "汽车知识",
+    "3Q智能"
+  ],
+  "accent": "#B4F755",
+  "bpm": 120,
+  "tone": "像在现场讲解，方向词读清楚",
+  "shots": [
+    {
+      "src": "g580.body",
+      "head": "原地|左转",
+      "say": "电动大 G 原地左转，|哪两个轮子在倒转？",
+      "exit": "slash"
+    },
+    {
+      "src": "g580.top",
+      "head": "车头|朝上",
+      "detail": "前轮    /    后轮    /    左侧两轮",
+      "say": "",
+      "tail": 0.76,
+      "exit": "shatter",
+      "min": 1.65
+    },
+    {
+      "src": "g580.left",
+      "head": "左侧|后退",
+      "detail": "橙色后退，绿色前进",
+      "say": "左边两个！|左侧往后拉，右侧往前推，|车头就转向左边。",
+      "exit": "rotor"
+    },
+    {
+      "src": "g580.motors",
+      "head": "一轮|一电机",
+      "say": "四台电机各管一个轮子，|左右两侧可以反着转。",
+      "exit": "split"
+    },
+    {
+      "src": "g580.turn",
+      "head": "仅限|越野场地",
+      "detail": "每次最多两圈，画面演示一圈",
+      "say": "转圈时，轮胎还得横着滑。|只适合封闭越野场地的松散路面，|公路上不能用。",
+      "tone": "语速放缓，明确提醒"
+    }
+  ],
+  "plate": "3Q智能",
+  "credit": "配音及封面由 AI 生成，三维动画为原理示意。",
+  "sources": [
+    "https://www.mbusa.com/en/vehicles/model/g-class/suv/g580w4e",
+    "https://static.oneweb.mercedes-benz.com/css-oom-assets/en-ca/pdf/mercedes-g-class-suv-2024-september-e465-mbux-operators-manual-1.pdf#page=306"
+  ],
+  "title": "奔驰G580原地左转，哪两轮倒转？"
+}

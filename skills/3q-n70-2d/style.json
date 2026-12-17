@@ -1,0 +1,47 @@
+{
+  "aspect_ratio": "9:16",
+  "width": 1080,
+  "height": 1920,
+  "fps": 24,
+  "duration_seconds": {
+    "min": 60,
+    "max": 120,
+    "default": 85
+  },
+  "default_voice": {
+    "provider": "fish",
+    "voiceId": "041fa06be79d429d88496bb304d9ded9",
+    "voiceName": "汽车机械图文解说",
+    "speed": 1.0
+  },
+  "narration": {
+    "provider": "fish",
+    "model": "drama-3",
+    "voice_name": "汽车机械图文解说",
+    "reference_id": "041fa06be79d429d88496bb304d9ded9",
+    "speed": 1.0,
+    "temperature": 0.6,
+    "top_p": 0.72
+  },
+  "defaults": {
+    "subtitles_enabled": true,
+    "bgm_enabled": false,
+    "generate_narration": false
+  },
+  "name": "2D汽车图文讲解",
+  "skill_id": "video-style-36-n70-2d",
+  "version": "3.5.0",
+  "template_number": "036",
+  "emotion": {
+    "primary": "理性好奇",
+    "secondary": "直观释疑",
+    "intensity": "平稳，差异出现时略加强"
+  },
+  "tone": "专业、自然",
+  "style": "036 纯二维汽车图文讲解。先按具体品牌和车型核实文案，再按口播选择行驶、座舱、局部或整车机位。用同款实拍生成新车图，按轮心、车身和仪表锚点联动代码动画与转场，沿用 N70 左对齐排版与深色冷暖实景。",
+  "platforms": [
+    "抖音竖屏 9:16"
+  ],
+  "recommended_bgm": "默认关闭，开启后按题材匹配授权无歌词轻节奏，避开讲解频段。",
+  "input": "已确认的口播或文字脚本。涉及整车时需同款实拍，可由用户提供或按机器权限补齐。"
+}

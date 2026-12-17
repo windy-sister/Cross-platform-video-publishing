@@ -1,0 +1,1253 @@
+{
+  "title": "036 · N70 二维精修版制作标注",
+  "source": "assets/reference.mp4",
+  "source_sha256": "1be8ca2be39598e139794bad6ae20a004579f1d049c41e4cd68ee7fdeb8d62c6",
+  "fps": 24,
+  "frames": 3197,
+  "range": "帧从 0 起，start 含，end 不含。按口播分段，首段含起音前画面。",
+  "scope": "案例说明仅供参考，新题重新查证和设计。",
+  "segments": [
+    {
+      "line": 1,
+      "label": "整车设问",
+      "start": 0,
+      "end": 96,
+      "time_in": "00:00.000",
+      "time_out": "00:04.000",
+      "voice_in": 3,
+      "voice_end_marker": 90,
+      "script": "一辆能加油的车，为什么要背着一块七十六度的大电池？",
+      "type": "直觉验证",
+      "goal": "用能加油和大电池之间的疑问开场。",
+      "layout": "左上两行提问，下面留出完整车身和地面，参数短句靠近主体。",
+      "layers": "背景用湖畔充电站。独立车图、车牌、接地阴影和文字分层合成。",
+      "assets": [
+        "assets/case/lake.png",
+        "assets/case/car.png"
+      ],
+      "motion": "停驻车图宽约 902→1,014 px，接地点固定。代码分开控制湖面反光、棚灯、阴影和车图，轮子不空转。",
+      "function": "hero",
+      "lesson": "先找到新题里真正困惑观众的地方。若问题出在一个细节，可从局部开始。",
+      "cues": [
+        {
+          "start": 3,
+          "end": 30,
+          "text": "一辆能加油的车"
+        },
+        {
+          "start": 30,
+          "end": 59,
+          "text": "为什么要背着一块"
+        },
+        {
+          "start": 59,
+          "end": 96,
+          "text": "76 度的大电池"
+        }
+      ],
+      "transitions": [
+        "canopy"
+      ]
+    },
+    {
+      "line": 2,
+      "label": "版本价差",
+      "start": 96,
+      "end": 239,
+      "time_in": "00:04.000",
+      "time_out": "00:09.958",
+      "voice_in": 96,
+      "voice_end_marker": 235,
+      "script": "小米澎程N七零，Pro版五十二度电，Max版七十六度电，两款车差了整整三万块。",
+      "type": "版本比较",
+      "goal": "把疑问落到两个具体版本的差别。",
+      "layout": "上下两排同尺电池，名称与价格靠左，容量靠右，差值标在新增段。",
+      "layers": "背景用电池实验室。前景图形、标记和文字由代码绘制。",
+      "assets": [
+        "assets/case/sets.png"
+      ],
+      "motion": "127、160 帧依次填充两排电量，191 帧把标题换成差价并展开差值括号。",
+      "function": "battery",
+      "lesson": "要比较的量共用尺度。价格与容量分别表达，避免把版本差价全部归给电池。",
+      "cues": [
+        {
+          "start": 96,
+          "end": 127,
+          "text": "小米澎程N70"
+        },
+        {
+          "start": 127,
+          "end": 160,
+          "text": "Pro版 52 度电"
+        },
+        {
+          "start": 160,
+          "end": 191,
+          "text": "Max版 76 度电"
+        },
+        {
+          "start": 191,
+          "end": 239,
+          "text": "两款车差了整整 3 万块"
+        }
+      ],
+      "transitions": [
+        "canopy"
+      ]
+    },
+    {
+      "line": 3,
+      "label": "直觉假设",
+      "start": 239,
+      "end": 372,
+      "time_in": "00:09.958",
+      "time_out": "00:15.500",
+      "voice_in": 239,
+      "voice_end_marker": 366,
+      "script": "很多人觉得，电池越大，以后烧的油越少，时间长了，这三万块自然就省回来了。",
+      "type": "直觉验证",
+      "goal": "先替观众讲完整条省钱逻辑。",
+      "layout": "左表盘是容量，右表盘是开支，下方保留待回收金额。",
+      "layers": "背景用公路加油站。前景图形、标记和文字由代码绘制。",
+      "assets": [
+        "assets/case/sets.png"
+      ],
+      "motion": "两个表盘反向变化，开支一栏保留问号。动态仅用于呈现想法。",
+      "function": "question",
+      "lesson": "把假说画成尚未求出的关系，避免让推测看上去像测量结果。",
+      "cues": [
+        {
+          "start": 239,
+          "end": 275,
+          "text": "很多人觉得，电池越大"
+        },
+        {
+          "start": 275,
+          "end": 305,
+          "text": "以后烧的油越少"
+        },
+        {
+          "start": 305,
+          "end": 323,
+          "text": "时间长了"
+        },
+        {
+          "start": 323,
+          "end": 372,
+          "text": "这 3 万块自然就省回来了"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 4,
+      "label": "反问",
+      "start": 372,
+      "end": 417,
+      "time_in": "00:15.500",
+      "time_out": "00:17.375",
+      "voice_in": 372,
+      "voice_end_marker": 413,
+      "script": "但这笔账，你可能算错了。",
+      "type": "转折追问",
+      "goal": "用一句提醒指出漏算项。",
+      "layout": "沿用刚才的双表盘，下方换成油钱与电费的关系。",
+      "layers": "背景用公路加油站。前景图形、标记和文字由代码绘制。",
+      "assets": [
+        "assets/case/sets.png"
+      ],
+      "motion": "稳定主体和金额，只更新标题和解释文字。",
+      "function": "question",
+      "lesson": "只改变被质疑的部分，帮助观众跟上推理。",
+      "cues": [
+        {
+          "start": 372,
+          "end": 417,
+          "text": "但这笔账，你可能算错了"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 5,
+      "label": "动力总览",
+      "start": 417,
+      "end": 505,
+      "time_in": "00:17.375",
+      "time_out": "00:21.042",
+      "voice_in": 417,
+      "voice_end_marker": 499,
+      "script": "咱们先搞清楚一件事，增程车到底是怎么跑起来的？",
+      "type": "原理解释",
+      "goal": "为了判断何时用油，先说明谁驱动车轮。",
+      "layout": "上方两种供电来源，中间电机，下方同轴轮端，眉题让出机构区。",
+      "layers": "背景用机械测试台。轮端由透明轮图旋转，机构与线路由代码绘制。",
+      "assets": [
+        "assets/case/sets.png",
+        "assets/case/wheel.png"
+      ],
+      "motion": "先显示完整电驱路径，连杆、电机、供电线和轮子各自运动。",
+      "function": "power",
+      "lesson": "若观众缺少整体认识，先交代作用端，再拆中间环节。",
+      "cues": [
+        {
+          "start": 417,
+          "end": 448,
+          "text": "咱们先搞清楚一件事"
+        },
+        {
+          "start": 448,
+          "end": 505,
+          "text": "增程车到底是怎么跑起来的"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 6,
+      "label": "燃油传动",
+      "start": 505,
+      "end": 578,
+      "time_in": "00:21.042",
+      "time_out": "00:24.083",
+      "voice_in": 505,
+      "voice_end_marker": 574,
+      "script": "普通燃油车，发动机直接参与驱动车轮。",
+      "type": "熟悉参照",
+      "goal": "从普通燃油车引入熟悉的传动关系。",
+      "layout": "发动机、传动系统、车轴纵向排列，轮心保持左右对称。",
+      "layers": "背景用机械测试台。轮端由透明轮图旋转，机构与线路由代码绘制。",
+      "assets": [
+        "assets/case/sets.png",
+        "assets/case/wheel.png"
+      ],
+      "motion": "曲柄销推导活塞销位置，连杆等长。517 帧开始沿传动线推进，534 帧向两轮分流。",
+      "function": "power",
+      "lesson": "把两套结构共用的部件固定住，差别才容易被观察。",
+      "cues": [
+        {
+          "start": 505,
+          "end": 526,
+          "text": "普通燃油车"
+        },
+        {
+          "start": 526,
+          "end": 578,
+          "text": "发动机直接参与驱动车轮"
+        }
+      ],
+      "transitions": [
+        "hub"
+      ]
+    },
+    {
+      "line": 7,
+      "label": "电机驱动",
+      "start": 578,
+      "end": 683,
+      "time_in": "00:24.083",
+      "time_out": "00:28.458",
+      "voice_in": 578,
+      "voice_end_marker": 677,
+      "script": "而增程车的发动机，主要负责发电，真正带动车轮的是电机。",
+      "type": "原理辨析",
+      "goal": "分清发电与驱动两个动作。",
+      "layout": "上方增程器和电池并列，线路汇入电机，轮端仍在上一镜的位置。",
+      "layers": "背景用机械测试台。轮端由透明轮图旋转，机构与线路由代码绘制。",
+      "assets": [
+        "assets/case/sets.png",
+        "assets/case/wheel.png"
+      ],
+      "motion": "602 帧起点亮发电支路，616 帧起接入驱动电机和轮端。轮子跨镜按绝对帧延续。",
+      "function": "power",
+      "lesson": "用同一作用端展示动力从哪里来，不把亮线速度解释成实测能量流速。",
+      "cues": [
+        {
+          "start": 578,
+          "end": 607,
+          "text": "而增程车的发动机"
+        },
+        {
+          "start": 607,
+          "end": 634,
+          "text": "主要负责发电"
+        },
+        {
+          "start": 634,
+          "end": 683,
+          "text": "真正带动车轮的是电机"
+        }
+      ],
+      "transitions": [
+        "hub"
+      ]
+    },
+    {
+      "line": 8,
+      "label": "生活类比",
+      "start": 683,
+      "end": 768,
+      "time_in": "00:28.458",
+      "time_out": "00:32.000",
+      "voice_in": 683,
+      "voice_end_marker": 764,
+      "script": "你可以把它理解成一辆随身带着充电宝的电动车。",
+      "type": "生活类比",
+      "goal": "用充电宝解释按需发电。",
+      "layout": "收小两个轮子，扩大增程器、电池和电机之间的关系。",
+      "layers": "背景用电池实验室。轮端由透明轮图旋转，机构与线路由代码绘制。",
+      "assets": [
+        "assets/case/sets.png",
+        "assets/case/wheel.png"
+      ],
+      "motion": "685 帧起轮端路径展开，702 帧起接入发电支路，电机两侧出现流动反馈。",
+      "function": "reserve",
+      "lesson": "类比之后回到真实部件名称，避免把比喻画成实车零件。",
+      "cues": [
+        {
+          "start": 683,
+          "end": 707,
+          "text": "你可以把它理解成"
+        },
+        {
+          "start": 707,
+          "end": 768,
+          "text": "一辆随身带着充电宝的电动车"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 9,
+      "label": "追问容量",
+      "start": 768,
+      "end": 874,
+      "time_in": "00:32.000",
+      "time_out": "00:36.417",
+      "voice_in": 768,
+      "voice_end_marker": 868,
+      "script": "那问题来了，既然已经带了充电宝，为什么还要把电池做这么大？",
+      "type": "二次追问",
+      "goal": "把观众从发电原理带回容量问题。",
+      "layout": "原有电路位置不变，只把视线引向储电量。",
+      "layers": "背景用电池实验室。轮端由透明轮图旋转，机构与线路由代码绘制。",
+      "assets": [
+        "assets/case/sets.png",
+        "assets/case/wheel.png"
+      ],
+      "motion": "811 帧起电池分格继续填充，双轮与供电关系保持连续。",
+      "function": "reserve",
+      "lesson": "用刚解释清楚的结构提出下一问，无需再换一套画面。",
+      "cues": [
+        {
+          "start": 768,
+          "end": 787,
+          "text": "那问题来了"
+        },
+        {
+          "start": 787,
+          "end": 821,
+          "text": "既然已经带了充电宝"
+        },
+        {
+          "start": 821,
+          "end": 874,
+          "text": "为什么还要把电池做这么大"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 10,
+      "label": "明确变量",
+      "start": 874,
+      "end": 950,
+      "time_in": "00:36.417",
+      "time_out": "00:39.583",
+      "voice_in": 874,
+      "voice_end_marker": 946,
+      "script": "关键就在于，你什么时候需要用到这个充电宝。",
+      "type": "条件提取",
+      "goal": "把电池大小转成何时需要发电。",
+      "layout": "上方保留储电与发电两个节点，下方承接轮端输出。",
+      "layers": "背景用公路加油站。轮端由透明轮图旋转，机构与线路由代码绘制。",
+      "assets": [
+        "assets/case/sets.png",
+        "assets/case/wheel.png"
+      ],
+      "motion": "电量回落，891 帧附近改变发电支路亮度，下段沿斜线进入通勤地图。",
+      "function": "reserve",
+      "lesson": "抽出决定结果的使用条件，随后改用日常场景解释。",
+      "cues": [
+        {
+          "start": 874,
+          "end": 896,
+          "text": "关键就在于"
+        },
+        {
+          "start": 896,
+          "end": 928,
+          "text": "你什么时候需要用到"
+        },
+        {
+          "start": 928,
+          "end": 950,
+          "text": "这个充电宝"
+        }
+      ],
+      "transitions": [
+        "route"
+      ]
+    },
+    {
+      "line": 11,
+      "label": "每天补能",
+      "start": 950,
+      "end": 1039,
+      "time_in": "00:39.583",
+      "time_out": "00:43.292",
+      "voice_in": 950,
+      "voice_end_marker": 1033,
+      "script": "假设你每天上下班四十公里，晚上回家就能充电。",
+      "type": "情境判断",
+      "goal": "假设每天通勤且到家就能充电。",
+      "layout": "地图承担空间关系，左侧读数表示距离，底部七格表示频率。",
+      "layers": "背景用通勤地图。地图叠在代码底色上，路线、站点和日历独立绘制。",
+      "assets": [
+        "assets/case/map.png"
+      ],
+      "motion": "路线点从家移向公司，991 帧起每天的补能标记逐格亮起。",
+      "function": "route",
+      "lesson": "地点和频率分别用不同图形表达。真实地点资料不足时标清示意。",
+      "cues": [
+        {
+          "start": 950,
+          "end": 996,
+          "text": "假设你每天上下班 40 公里"
+        },
+        {
+          "start": 996,
+          "end": 1039,
+          "text": "晚上回家就能充电"
+        }
+      ],
+      "transitions": [
+        "route"
+      ]
+    },
+    {
+      "line": 12,
+      "label": "同时满电",
+      "start": 1039,
+      "end": 1133,
+      "time_in": "00:43.292",
+      "time_out": "00:47.208",
+      "voice_in": 1039,
+      "voice_end_marker": 1129,
+      "script": "五十二度电和七十六度电，第二天早上都是满电出门。",
+      "type": "同条件比较",
+      "goal": "每天满电出门是两版共有的状态。",
+      "layout": "复用两排不同长度的电池框，显示共同的满电比例。",
+      "layers": "背景用电池实验室。前景图形、标记和文字由代码绘制。",
+      "assets": [
+        "assets/case/sets.png"
+      ],
+      "motion": "1073 帧起同拍充到满格，终点都显示 100%，电池长度仍然不同。",
+      "function": "battery",
+      "lesson": "同一比例可以对应不同总量，要保留总量参照。",
+      "cues": [
+        {
+          "start": 1039,
+          "end": 1084,
+          "text": "52 度电和 76 度电"
+        },
+        {
+          "start": 1084,
+          "end": 1133,
+          "text": "第二天早上都是满电出门"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 13,
+      "label": "容量增量",
+      "start": 1133,
+      "end": 1210,
+      "time_in": "00:47.208",
+      "time_out": "00:50.417",
+      "voice_in": 1133,
+      "voice_end_marker": 1206,
+      "script": "多出来的二十四度电，大部分时间可能都用不上。",
+      "type": "增量辨析",
+      "goal": "强调新增容量可能用不上。",
+      "layout": "保持两排电池的起点不动，括号只覆盖多出的尾段。",
+      "layers": "背景用电池实验室。前景图形、标记和文字由代码绘制。",
+      "assets": [
+        "assets/case/sets.png"
+      ],
+      "motion": "1133 帧起括号展开，新增电芯变亮，其他部分保持稳定。",
+      "function": "battery",
+      "lesson": "只强调真正改变的部分，不把新增能力直接等同实际收益。",
+      "cues": [
+        {
+          "start": 1133,
+          "end": 1167,
+          "text": "多出来的 24 度电"
+        },
+        {
+          "start": 1167,
+          "end": 1210,
+          "text": "大部分时间可能都用不上"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 14,
+      "label": "每周补能",
+      "start": 1210,
+      "end": 1303,
+      "time_in": "00:50.417",
+      "time_out": "00:54.292",
+      "voice_in": 1210,
+      "voice_end_marker": 1299,
+      "script": "但如果你每周只能充一次电，情况就完全不同了。",
+      "type": "反事实对照",
+      "goal": "只更换充电频率这一项。",
+      "layout": "回到相同通勤地图，终点和七格位置保持一致。",
+      "layers": "背景用通勤地图。地图叠在代码底色上，路线、站点和日历独立绘制。",
+      "assets": [
+        "assets/case/map.png"
+      ],
+      "motion": "1213 帧起从右向左逐日熄灭补能图标，只留下一个。",
+      "function": "route",
+      "lesson": "保留场景参照，只改变影响判断的条件。",
+      "cues": [
+        {
+          "start": 1210,
+          "end": 1260,
+          "text": "但如果你每周只能充一次电"
+        },
+        {
+          "start": 1260,
+          "end": 1303,
+          "text": "情况就完全不同了"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 15,
+      "label": "工况里程",
+      "start": 1303,
+      "end": 1432,
+      "time_in": "00:54.292",
+      "time_out": "00:59.667",
+      "voice_in": 1303,
+      "voice_end_marker": 1428,
+      "script": "N七零的两款车型，纯电续航分别是三百五十一公里和五百零五公里。",
+      "type": "指标对照",
+      "goal": "建立两版纯电续航的共同口径。",
+      "layout": "上下两行标尺共用 505 km 上限，单位和工况靠近读数。",
+      "layers": "背景用海岸山路。前景图形、标记和文字由代码绘制。",
+      "assets": [
+        "assets/case/sets.png"
+      ],
+      "motion": "1334 和 1397 帧分别启动两行，亮点跟随已填段的前沿。",
+      "function": "distance",
+      "lesson": "共用刻度并注明测试口径，不能将标称值写成实际里程。",
+      "cues": [
+        {
+          "start": 1303,
+          "end": 1334,
+          "text": "N70 的两款车型"
+        },
+        {
+          "start": 1334,
+          "end": 1397,
+          "text": "纯电续航分别是 351 公里"
+        },
+        {
+          "start": 1397,
+          "end": 1432,
+          "text": "和 505 公里"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 16,
+      "label": "可替代上限",
+      "start": 1432,
+      "end": 1564,
+      "time_in": "00:59.667",
+      "time_out": "01:05.167",
+      "voice_in": 1432,
+      "voice_end_marker": 1560,
+      "script": "多出来的这一百五十四公里，才有机会把原本需要烧油跑的路，换成用电跑。",
+      "type": "边界解释",
+      "goal": "区分多出来的里程和可能替代的燃油里程。",
+      "layout": "保留原有标尺，在第二行末尾标出差值。",
+      "layers": "背景用海岸山路。前景图形、标记和文字由代码绘制。",
+      "assets": [
+        "assets/case/sets.png"
+      ],
+      "motion": "1432 帧起从第一版终点展开括号，标出 154 km。",
+      "function": "distance",
+      "lesson": "理论差距只给出比较边界，实际用量还需独立假设或记录。",
+      "cues": [
+        {
+          "start": 1432,
+          "end": 1472,
+          "text": "多出来的这 154 公里"
+        },
+        {
+          "start": 1472,
+          "end": 1533,
+          "text": "才有机会把原本需要烧油跑的路"
+        },
+        {
+          "start": 1533,
+          "end": 1564,
+          "text": "换成用电跑"
+        }
+      ],
+      "transitions": [
+        "scale"
+      ]
+    },
+    {
+      "line": 17,
+      "label": "提出费用",
+      "start": 1564,
+      "end": 1602,
+      "time_in": "01:05.167",
+      "time_out": "01:06.750",
+      "voice_in": 1564,
+      "voice_end_marker": 1598,
+      "script": "那究竟能省多少钱？",
+      "type": "费用设问",
+      "goal": "从里程进入成本问题。",
+      "layout": "左右油滴与闪电围绕中央对比符号排开，下方显示费用相减。",
+      "layers": "背景用海岸山路。前景图形、标记和文字由代码绘制。",
+      "assets": [
+        "assets/case/sets.png"
+      ],
+      "motion": "外环旋转，保留两个能源符号，暂不出现具体答案。",
+      "function": "question",
+      "lesson": "先让观众看清比较关系，下一句再确定输入。",
+      "cues": [
+        {
+          "start": 1564,
+          "end": 1602,
+          "text": "那究竟能省多少钱"
+        }
+      ],
+      "transitions": [
+        "scale"
+      ]
+    },
+    {
+      "line": 18,
+      "label": "假设替代量",
+      "start": 1602,
+      "end": 1734,
+      "time_in": "01:06.750",
+      "time_out": "01:12.250",
+      "voice_in": 1602,
+      "voice_end_marker": 1730,
+      "script": "咱们算得乐观一点，假设大电池每周能帮你额外替代一百公里的燃油行驶。",
+      "type": "计算假设",
+      "goal": "用明确的每周替代量统一基准。",
+      "layout": "两侧能源图标下方同时出现相同距离，底部说明计算关系。",
+      "layers": "背景用海岸山路。前景图形、标记和文字由代码绘制。",
+      "assets": [
+        "assets/case/sets.png"
+      ],
+      "motion": "1674 帧才标出两侧 100 km，标题同步交代假设。",
+      "function": "question",
+      "lesson": "新输入必须标明是假设，避免观众把上一个差值当作新输入。",
+      "cues": [
+        {
+          "start": 1602,
+          "end": 1631,
+          "text": "咱们算得乐观一点"
+        },
+        {
+          "start": 1631,
+          "end": 1674,
+          "text": "假设大电池每周能帮你"
+        },
+        {
+          "start": 1674,
+          "end": 1734,
+          "text": "额外替代 100 公里的燃油行驶"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 19,
+      "label": "油费",
+      "start": 1734,
+      "end": 1891,
+      "time_in": "01:12.250",
+      "time_out": "01:18.792",
+      "voice_in": 1734,
+      "voice_end_marker": 1887,
+      "script": "按照Pro版百公里亏电油耗五点七升，汽油每升八块钱算，跑一百公里需要四十五块六。",
+      "type": "量化推演",
+      "goal": "逐项建立燃油成本。",
+      "layout": "左侧油泵，右侧单位价格和消耗，底部算式与口径说明。",
+      "layers": "背景用公路加油站。前景图形、标记和文字由代码绘制。",
+      "assets": [
+        "assets/case/sets.png"
+      ],
+      "motion": "1779、1797、1833 帧按消耗、单价、乘积递进，管线随输入接通。",
+      "function": "cost",
+      "lesson": "先给单位再揭示结果，保持最后一行足够久以便复算。",
+      "cues": [
+        {
+          "start": 1734,
+          "end": 1779,
+          "text": "按照Pro版百公里亏电油耗"
+        },
+        {
+          "start": 1779,
+          "end": 1797,
+          "text": "5.7 升"
+        },
+        {
+          "start": 1797,
+          "end": 1833,
+          "text": "汽油每升 8 块钱算"
+        },
+        {
+          "start": 1833,
+          "end": 1891,
+          "text": "跑 100 公里需要 45.6 元"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 20,
+      "label": "电费",
+      "start": 1891,
+      "end": 2013,
+      "time_in": "01:18.792",
+      "time_out": "01:23.875",
+      "voice_in": 1891,
+      "voice_end_marker": 2009,
+      "script": "假设用电跑同样的距离，消耗二十度电，每度电一块钱，那就是二十块。",
+      "type": "同程核算",
+      "goal": "沿用距离，改算电费。",
+      "layout": "充电桩移至右侧，读数放左侧，算式仍在相同高度。",
+      "layers": "背景用电池实验室。前景图形、标记和文字由代码绘制。",
+      "assets": [
+        "assets/case/sets.png"
+      ],
+      "motion": "1929 帧出现电耗，1956 帧出现电价，1974 帧在同一条字幕内揭示结果。",
+      "function": "cost",
+      "lesson": "用镜像布局区分对象，保留同一阅读位置供比较。",
+      "cues": [
+        {
+          "start": 1891,
+          "end": 1929,
+          "text": "假设用电跑同样的距离"
+        },
+        {
+          "start": 1929,
+          "end": 1956,
+          "text": "消耗 20 度电"
+        },
+        {
+          "start": 1956,
+          "end": 2013,
+          "text": "每度电 1 块钱，那就是 20 块"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 21,
+      "label": "周账转年账",
+      "start": 2013,
+      "end": 2125,
+      "time_in": "01:23.875",
+      "time_out": "01:28.542",
+      "voice_in": 2013,
+      "voice_end_marker": 2121,
+      "script": "一周省二十五块六，一年算五十周，也就省了一千两百八十块。",
+      "type": "周期换算",
+      "goal": "从单周差额推到全年。",
+      "layout": "两笔费用在上，周差额居中，下面是 50 个周格和年节省。",
+      "layers": "背景用电池实验室。前景图形、标记和文字由代码绘制。",
+      "assets": [
+        "assets/case/sets.png"
+      ],
+      "motion": "2041 帧起依次点亮周格，2072 帧显示 1,280 元，2119 帧起金额脱离原位。",
+      "function": "week + carry",
+      "lesson": "让每个格子代表明确周期，把下一步要用的结果独立成层。",
+      "cues": [
+        {
+          "start": 2013,
+          "end": 2046,
+          "text": "一周省 25.6 元"
+        },
+        {
+          "start": 2046,
+          "end": 2072,
+          "text": "一年算 50 周"
+        },
+        {
+          "start": 2072,
+          "end": 2125,
+          "text": "也就省了 1280 块"
+        }
+      ],
+      "transitions": [
+        "account"
+      ]
+    },
+    {
+      "line": 22,
+      "label": "回收年限",
+      "start": 2125,
+      "end": 2234,
+      "time_in": "01:28.542",
+      "time_out": "01:33.083",
+      "voice_in": 2125,
+      "voice_end_marker": 2230,
+      "script": "单靠这笔能源差价，想把三万块全部省回来，得花二十三年多。",
+      "type": "简单回收期",
+      "goal": "把年度节省与最初差价放进同一个计算。",
+      "layout": "金额移到上方除式，下方年格按行排布，最终答案独立成行。",
+      "layers": "背景用海岸山路。前景图形、标记和文字由代码绘制。",
+      "assets": [
+        "assets/case/sets.png"
+      ],
+      "motion": "2134 帧起年格出现，2158 帧开始填充，2199 帧揭示约 23.4 年。最后一格只填相应比例。",
+      "function": "payoff + carry",
+      "lesson": "金额交接时保留单位，回收期只代表这个假设下的一项收益。",
+      "cues": [
+        {
+          "start": 2125,
+          "end": 2158,
+          "text": "单靠这笔能源差价"
+        },
+        {
+          "start": 2158,
+          "end": 2199,
+          "text": "想把 3 万块全部省回来"
+        },
+        {
+          "start": 2199,
+          "end": 2234,
+          "text": "得花 23 年多"
+        }
+      ],
+      "transitions": [
+        "account"
+      ]
+    },
+    {
+      "line": 23,
+      "label": "反例铺垫",
+      "start": 2234,
+      "end": 2302,
+      "time_in": "01:33.083",
+      "time_out": "01:35.917",
+      "voice_in": 2234,
+      "voice_end_marker": 2298,
+      "script": "而且，还有一个很多人容易忽略的细节。",
+      "type": "反例铺垫",
+      "goal": "提醒观众还缺一个影响判断的指标。",
+      "layout": "重回双表盘，用版本名替代概念名，先不放读数。",
+      "layers": "背景用公路加油站。前景图形、标记和文字由代码绘制。",
+      "assets": [
+        "assets/case/sets.png"
+      ],
+      "motion": "两表盘保持问号，先让观众确认同一种工况。",
+      "function": "economy",
+      "lesson": "尚未解释的数值可以暂缓出现，给新条件留出理解时间。",
+      "cues": [
+        {
+          "start": 2234,
+          "end": 2255,
+          "text": "而且，还有一个"
+        },
+        {
+          "start": 2255,
+          "end": 2302,
+          "text": "很多人容易忽略的细节"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 24,
+      "label": "亏电油耗",
+      "start": 2302,
+      "end": 2417,
+      "time_in": "01:35.917",
+      "time_out": "01:40.708",
+      "voice_in": 2302,
+      "voice_end_marker": 2413,
+      "script": "N七零 Pro的百公里亏电油耗是五点七升，Max版反而是六点一升。",
+      "type": "同口径检验",
+      "goal": "展示两版亏电油耗的差异。",
+      "layout": "表盘左右并列，共用刻度，中央下方落差值。",
+      "layers": "背景用公路加油站。前景图形、标记和文字由代码绘制。",
+      "assets": [
+        "assets/case/sets.png"
+      ],
+      "motion": "2339 和 2361 帧启动两表盘，2368 帧显示每百公里差值。",
+      "function": "economy",
+      "lesson": "只比较同工况数据，不能凭一组数值认定唯一原因。",
+      "cues": [
+        {
+          "start": 2302,
+          "end": 2346,
+          "text": "N70 Pro的百公里亏电油耗"
+        },
+        {
+          "start": 2346,
+          "end": 2368,
+          "text": "是 5.7 升"
+        },
+        {
+          "start": 2368,
+          "end": 2417,
+          "text": "Max版反而是 6.1 升"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 25,
+      "label": "双电机四驱",
+      "start": 2417,
+      "end": 2555,
+      "time_in": "01:40.708",
+      "time_out": "01:46.458",
+      "voice_in": 2417,
+      "voice_end_marker": 2551,
+      "script": "因为Max版除了大电池，还增加了双电机四驱等配置，整车能耗表现也发生了变化。",
+      "type": "结构补充",
+      "goal": "交代另一组会影响比较的配置。",
+      "layout": "俯视底盘中间是电池，前后电机各连一对车轮。",
+      "layers": "背景用机械测试台。轮端由透明轮图旋转，机构与线路由代码绘制。",
+      "assets": [
+        "assets/case/sets.png",
+        "assets/case/wheel.png"
+      ],
+      "motion": "2441、2451 帧先后点亮前后支路，四个轮端按共同时间更新。",
+      "function": "chassis",
+      "lesson": "画出配置差异能说明比较条件改变，不能替代单项因果验证。",
+      "cues": [
+        {
+          "start": 2417,
+          "end": 2451,
+          "text": "因为Max版除了大电池"
+        },
+        {
+          "start": 2451,
+          "end": 2500,
+          "text": "还增加了双电机四驱等配置"
+        },
+        {
+          "start": 2500,
+          "end": 2555,
+          "text": "整车能耗表现也发生了变化"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 26,
+      "label": "少充电边界",
+      "start": 2555,
+      "end": 2683,
+      "time_in": "01:46.458",
+      "time_out": "01:51.792",
+      "voice_in": 2555,
+      "voice_end_marker": 2679,
+      "script": "所以，如果你买了大电池增程车，却很少给它充电，反而可能花更多的油钱。",
+      "type": "适用边界",
+      "goal": "把结果放回很少充电的场景。",
+      "layout": "回到之前相同的亏电油耗表盘，保留版本和单位。",
+      "layers": "背景用公路加油站。前景图形、标记和文字由代码绘制。",
+      "assets": [
+        "assets/case/sets.png"
+      ],
+      "motion": "直接保留终值，换标题交代使用条件，避免重复做一次入场。",
+      "function": "economy",
+      "lesson": "让观众看到哪种用法会改变结论，保留“可能”等限定。",
+      "cues": [
+        {
+          "start": 2555,
+          "end": 2605,
+          "text": "所以，如果你买了大电池增程车"
+        },
+        {
+          "start": 2605,
+          "end": 2636,
+          "text": "却很少给它充电"
+        },
+        {
+          "start": 2636,
+          "end": 2683,
+          "text": "反而可能花更多的油钱"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 27,
+      "label": "四驱转空悬",
+      "start": 2683,
+      "end": 2808,
+      "time_in": "01:51.792",
+      "time_out": "01:57.000",
+      "voice_in": 2683,
+      "voice_end_marker": 2804,
+      "script": "当然，这三万块还包含了四驱、空气悬架和可变阻尼减振器。",
+      "type": "补充价值",
+      "goal": "从能耗扩展到四驱、空气悬架和阻尼。",
+      "layout": "前半段是四轮底盘，后半段放大固定上座、气囊与阻尼筒。",
+      "layers": "背景用机械测试台。前半段用轮端图，后半段用代码绘制悬架。",
+      "assets": [
+        "assets/case/sets.png",
+        "assets/case/wheel.png"
+      ],
+      "motion": "2736 帧随口播切换机构。同一下座位移驱动气囊高度和筒体，活塞与油孔关系随行程变化。",
+      "function": "chassis + suspension",
+      "lesson": "需要讲清局部联动时，保留安装基准并切近局部。",
+      "cues": [
+        {
+          "start": 2683,
+          "end": 2736,
+          "text": "当然，这 3 万块还包含了四驱"
+        },
+        {
+          "start": 2736,
+          "end": 2808,
+          "text": "空气悬架和可变阻尼减振器"
+        }
+      ],
+      "transitions": [
+        "lift"
+      ]
+    },
+    {
+      "line": 28,
+      "label": "非能源价值",
+      "start": 2808,
+      "end": 2894,
+      "time_in": "01:57.000",
+      "time_out": "02:00.583",
+      "voice_in": 2808,
+      "voice_end_marker": 2890,
+      "script": "这些配置带来的动力和舒适性，也有它们自己的价值。",
+      "type": "取舍判断",
+      "goal": "交代账本里没有量化的体验。",
+      "layout": "整车上移，车下留出三个并排的配置标签。",
+      "layers": "背景用电池实验室。独立车图、车牌、接地阴影和文字分层合成。",
+      "assets": [
+        "assets/case/sets.png",
+        "assets/case/car.png"
+      ],
+      "motion": "从机械横梁揭开整车，车图由约 878 推至 977 px，三个标签依次出现。",
+      "function": "hero",
+      "lesson": "未量化的价值单独交代，不随意折算价格。",
+      "cues": [
+        {
+          "start": 2808,
+          "end": 2855,
+          "text": "这些配置带来的动力和舒适性"
+        },
+        {
+          "start": 2855,
+          "end": 2894,
+          "text": "也有它们自己的价值"
+        }
+      ],
+      "transitions": [
+        "lift"
+      ]
+    },
+    {
+      "line": 29,
+      "label": "回到选择",
+      "start": 2894,
+      "end": 2976,
+      "time_in": "02:00.583",
+      "time_out": "02:04.000",
+      "voice_in": 2894,
+      "voice_end_marker": 2972,
+      "script": "所以买增程车之前，先别急着问一箱油能跑多远。",
+      "type": "回到选择",
+      "goal": "提醒观众暂缓只看综合续航。",
+      "layout": "回到开场湖畔整车，短标题和补充行留在上部。",
+      "layers": "背景用湖畔充电站。独立车图、车牌、接地阴影和文字分层合成。",
+      "assets": [
+        "assets/case/lake.png",
+        "assets/case/car.png"
+      ],
+      "motion": "复用已处理车图和接地阴影，再次缓推，重点换成判断条件。",
+      "function": "hero",
+      "lesson": "只有在需要回扣时才重现开场的物体或场景。",
+      "cues": [
+        {
+          "start": 2894,
+          "end": 2921,
+          "text": "所以买增程车之前"
+        },
+        {
+          "start": 2921,
+          "end": 2976,
+          "text": "先别急着问一箱油能跑多远"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 30,
+      "label": "查询里程",
+      "start": 2976,
+      "end": 3067,
+      "time_in": "02:04.000",
+      "time_out": "02:07.792",
+      "voice_in": 2976,
+      "voice_end_marker": 3063,
+      "script": "先问问自己，两次充电之间，究竟要跑多少公里？",
+      "type": "可执行追问",
+      "goal": "把判断转成车主能自己核对的里程。",
+      "layout": "地图端点改成充电与再充，读数卡留出问号。",
+      "layers": "背景用通勤地图。地图叠在代码底色上，路线、站点和日历独立绘制。",
+      "assets": [
+        "assets/case/map.png"
+      ],
+      "motion": "沿熟悉路线推进，用文字提示回查记录，不虚构观众的里程。",
+      "function": "route",
+      "lesson": "把结尾落在一个可观察的量或可执行动作上。",
+      "cues": [
+        {
+          "start": 2976,
+          "end": 3025,
+          "text": "先问问自己，两次充电之间"
+        },
+        {
+          "start": 3025,
+          "end": 3067,
+          "text": "究竟要跑多少公里"
+        }
+      ],
+      "transitions": []
+    },
+    {
+      "line": 31,
+      "label": "决策回扣",
+      "start": 3067,
+      "end": 3197,
+      "time_in": "02:07.792",
+      "time_out": "02:13.208",
+      "voice_in": 3067,
+      "voice_end_marker": 3183,
+      "script": "这个数字，可能比参数表上的综合续航，更能决定你该买哪一款车。",
+      "type": "决策回扣",
+      "goal": "以两次充电间的里程回应开篇选择。",
+      "layout": "湖畔车身、两行主标题与条件短句形成收尾。",
+      "layers": "背景用湖畔充电站。独立车图、车牌、接地阴影和文字分层合成。",
+      "assets": [
+        "assets/case/lake.png",
+        "assets/case/car.png"
+      ],
+      "motion": "车图从约 1,014 px 回到 902 px，停驻车轮不转。末条字幕结束后保留画面。",
+      "function": "hero",
+      "lesson": "观众已经拿到判断方法时即可收尾，换题不必重复这个结尾。",
+      "cues": [
+        {
+          "start": 3067,
+          "end": 3083,
+          "text": "这个数字"
+        },
+        {
+          "start": 3083,
+          "end": 3133,
+          "text": "可能比参数表上的综合续航"
+        },
+        {
+          "start": 3133,
+          "end": 3187,
+          "text": "更能决定你该买哪一款车"
+        }
+      ],
+      "transitions": []
+    }
+  ],
+  "transitions": [
+    {
+      "start": 90,
+      "end": 102,
+      "center": 96,
+      "name": "棚顶斜切",
+      "explain": "顺着棚顶斜边揭开电池对照，避开标题与字幕。",
+      "code": "canopy",
+      "from_line": 1,
+      "to_line": 2
+    },
+    {
+      "start": 572,
+      "end": 584,
+      "center": 578,
+      "name": "轮轴圆形展开",
+      "explain": "从驱动轴附近向外展开电驱机构。两个轮心和运动相位连续。",
+      "code": "hub",
+      "from_line": 6,
+      "to_line": 7
+    },
+    {
+      "start": 944,
+      "end": 956,
+      "center": 950,
+      "name": "路线斜切",
+      "explain": "沿通勤路径的方向露出地图，用路线承接补能问题。",
+      "code": "route",
+      "from_line": 10,
+      "to_line": 11
+    },
+    {
+      "start": 1558,
+      "end": 1570,
+      "center": 1564,
+      "name": "标尺上移",
+      "explain": "收起里程标尺，换成油电两侧对比。标称续航与假设里程分开。",
+      "code": "scale",
+      "from_line": 16,
+      "to_line": 17
+    },
+    {
+      "start": 2121,
+      "end": 2129,
+      "center": 2125,
+      "name": "金额跨镜",
+      "explain": "周格退出，背景交接。1,280 元的独立移动跨越第 2119–2134 帧，落在下一镜除式中。",
+      "code": "account",
+      "from_line": 21,
+      "to_line": 22
+    },
+    {
+      "start": 2801,
+      "end": 2815,
+      "center": 2808,
+      "name": "横梁揭幕",
+      "explain": "沿悬架横梁向两侧上下揭开整车，保留对齐关系。",
+      "code": "lift",
+      "from_line": 27,
+      "to_line": 28
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "source": "https://www.autohome.com.cn/cars/imgs-8731-78517-1-x/0.html",
+  "model": "2026 小米澎程 N70 Max 外观 左前45度",
+  "ref": "ref.jpg",
+  "generated": "exec-8d6ae400-1fce-4d5c-aa35-1a85dcb08ca7.png",
+  "tool": "image_gen reference edit",
+  "vehicle": [
+    0,
+    27,
+    28,
+    30
+  ],
+  "wheel": [
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    24,
+    26
+  ],
+  "hashes": {
+    "ref.jpg": "1385e79582f9e0a26d96d273f27f715b826cb29ccfefdfa9daa3114b2d48f34d",
+    "car.png": "349d131784e25b778690b53f965c2d79f8e26ff23464fab836b8dbf511801405",
+    "lake.png": "dce07a97a68a9a32f788d769f74232d8484bebf2afcd44aed12193a423435ed3",
+    "map.png": "c63f490658347cb5732c107e963cfd20a373d1a97b82cd4b6f6de111e00656bd",
+    "wheel.png": "3170e172ed20efc4692b4ff2d3cc3d4639987923ba17fafe545d888483761f26",
+    "wheel-ref.jpg": "f4a6bfcbe2050942e51b8ae4a2328f61b5ea71e73f4d2fa2c9f255aae404d1f3",
+    "sets.png": "d0bfccedcd9f4e0b215bd2d2416e98151be3aa6401a44273c1d051e953e12b0c"
+  },
+  "wheel_reference": "https://car2.autoimg.cn/cardfs/series/g33/M09/F3/56/autohomecar__ChxpVmqeyl2AW_kHAEo5sLBp3yg024.jpg",
+  "wheel_generation": "exec-07099cf6-2e0c-415c-9564-5b73fef77b62.png",
+  "backgrounds": [
+    "机械测试台",
+    "公路加油站",
+    "电池实验室",
+    "海岸山路",
+    "通勤地图",
+    "湖边充电站"
+  ],
+  "plate": "3Q智能"
+}

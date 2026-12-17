@@ -1,0 +1,424 @@
+{
+  "来源": "01_3Q机械解说",
+  "说明": "历史项目原片抽取。秒数以原视频开头为零点。每段 4 秒，动图无声，所示数据和车型信息未重新核验。",
+  "片段": [
+    {
+      "id": 1,
+      "name": "01_理想 i8_侧面跟拍",
+      "car": "理想 i8",
+      "title": "侧面跟拍",
+      "group": "行驶",
+      "source": "i8_Aero/i8_release.mp4",
+      "start": 32.75,
+      "end": 36.75,
+      "still": 34.5,
+      "note": "车身稳在画面下方，用轮胎旋转和路面位移表现速度。",
+      "keywords": [
+        "跟拍",
+        "正侧面",
+        "侧面行驶",
+        "高速",
+        "风阻",
+        "轮速",
+        "路面"
+      ],
+      "kinds": [
+        "drive",
+        "wind"
+      ],
+      "adapt": "锁住轮心高度。根据本期生成车图的轮径与路面位移算轮角，背景远慢近快。",
+      "animation": "references/gallery/动图/01_理想 i8_侧面跟拍.webp",
+      "image": "references/gallery/静帧/01_理想 i8_侧面跟拍.jpg",
+      "animation_sha256": "11719c6e47811c475e8dcc63dcf695b6f75baff47385349aeb2b7e6dd083b965",
+      "image_sha256": "022d39769f90bd1212372088bbd6c082d8d84a013ae9e767547c0d8313ec104b"
+    },
+    {
+      "id": 2,
+      "name": "02_智己 LS9_弯道与前轮",
+      "car": "智己 LS9",
+      "title": "弯道与前轮",
+      "group": "俯视",
+      "source": "智己LS9_2.0_线控转向/智己LS9_线控转向_3Q_V2.mp4",
+      "start": 3.25,
+      "end": 7.25,
+      "still": 5.75,
+      "note": "同时看车头、方向盘和前轮，观察三者怎样联动。",
+      "keywords": [
+        "前轮",
+        "方向盘",
+        "线控转向",
+        "转向比",
+        "手轮"
+      ],
+      "kinds": [
+        "overhead"
+      ],
+      "adapt": "选能同时看到车头和前轴的机位。方向盘输入和车轮角度各自标定，不默认一比一。",
+      "animation": "references/gallery/动图/02_智己 LS9_弯道与前轮.webp",
+      "image": "references/gallery/静帧/02_智己 LS9_弯道与前轮.jpg",
+      "animation_sha256": "856fd8bdeb8375dbe7677ab3ea24ebe2b09155d4c73ea5f754109a53051deb4b",
+      "image_sha256": "79f5d41e5cdb049b3a50be06d6886c716ec5834cd30025f881001e262d6dadbc"
+    },
+    {
+      "id": 3,
+      "name": "03_北京越野 BJ40_后桥局部透视",
+      "car": "北京越野 BJ40",
+      "title": "后桥局部透视",
+      "group": "结构",
+      "source": "北京越野BJ40增程激光雷达版_差速锁/北京越野BJ40_差速锁_3Q_V3.mp4",
+      "start": 15.25,
+      "end": 19.25,
+      "still": 16,
+      "note": "保留车身轮廓，用车尾的局部窗口定位差速器。",
+      "keywords": [
+        "后桥",
+        "差速锁",
+        "差速器",
+        "后轴透视"
+      ],
+      "kinds": [
+        "differential",
+        "cutaway"
+      ],
+      "adapt": "只揭开后桥所在区域，保留车身轮廓和两侧路面。内部位置需有本车结构依据。",
+      "animation": "references/gallery/动图/03_北京越野 BJ40_后桥局部透视.webp",
+      "image": "references/gallery/静帧/03_北京越野 BJ40_后桥局部透视.jpg",
+      "animation_sha256": "2952ef152029ba9b44399f41d79abb297a06051e2aa4797c67bf6ef0ca9840ee",
+      "image_sha256": "809f43a79cc07cfac51b6f6f3feb8168f529021fd2f8c3358bd09f2f082d6888"
+    },
+    {
+      "id": 4,
+      "name": "04_小米 N70_从电机到电池",
+      "car": "小米 N70",
+      "title": "从电机到电池",
+      "group": "转场",
+      "source": "N70/小米澎程N70_3Q智能_无进度条版.mp4",
+      "start": 25.75,
+      "end": 29.75,
+      "still": 26.75,
+      "note": "前一镜的轮组留在原位，视线从动力路径转向电量。",
+      "keywords": [
+        "电机",
+        "电池",
+        "增程器",
+        "能量流",
+        "动力路径"
+      ],
+      "kinds": [
+        "engine",
+        "electric"
+      ],
+      "adapt": "前后镜沿用相同的轮心或连接点，根据本题的供能关系改变线路和开窗位置。",
+      "animation": "references/gallery/动图/04_小米 N70_从电机到电池.webp",
+      "image": "references/gallery/静帧/04_小米 N70_从电机到电池.jpg",
+      "animation_sha256": "fb93384e78c7a66f92cf8e05e77591e651c0efd9cdca9aada189c504a252b2c9",
+      "image_sha256": "bcb7c3d4e984c2408983d81751c7417e794592ffeb18c1e2a993b4b7c18692b2"
+    },
+    {
+      "id": 5,
+      "name": "05_星越 L PLUS_转向几何",
+      "car": "星越 L PLUS",
+      "title": "转向几何",
+      "group": "俯视",
+      "source": "星越L专项调优/星越L PLUS_回家试驾版_顶栏上移.mp4",
+      "start": 49.75,
+      "end": 53.75,
+      "still": 52.75,
+      "note": "用车位边角作参照，观察车身简图绕轮端转过的范围。",
+      "keywords": [
+        "停车",
+        "入库",
+        "转向几何",
+        "车位",
+        "车角"
+      ],
+      "kinds": [
+        "steering"
+      ],
+      "adapt": "如果重点是占地而非车型，可用俯视简图。车位线和车身使用同一比例，先核对转动中心。",
+      "animation": "references/gallery/动图/05_星越 L PLUS_转向几何.webp",
+      "image": "references/gallery/静帧/05_星越 L PLUS_转向几何.jpg",
+      "animation_sha256": "2d16bb8f6eda7d95edb66935121830f11741d993c2f134345fc02a0216312f89",
+      "image_sha256": "b9b46d5e3bd383a22c93323f34d6ae4f86e9ce2ab5610a4a8a09fc54cf94c4cd"
+    },
+    {
+      "id": 6,
+      "name": "06_小米 SU7_金额重新分组",
+      "car": "小米 SU7",
+      "title": "金额重新分组",
+      "group": "数据",
+      "source": "SU7Finance/小米SU7_月供账本.mp4",
+      "start": 44,
+      "end": 48,
+      "still": 47.5,
+      "note": "同一组钱币移动、分列，前后两种排列传达不同信息。",
+      "keywords": [
+        "金额",
+        "分组",
+        "月供",
+        "账单",
+        "费用",
+        "钱币"
+      ],
+      "kinds": [
+        "bill",
+        "years"
+      ],
+      "adapt": "选择本题的金额单位，明确每个图标代表多少钱。重新分组时检查总额与余数。",
+      "animation": "references/gallery/动图/06_小米 SU7_金额重新分组.webp",
+      "image": "references/gallery/静帧/06_小米 SU7_金额重新分组.jpg",
+      "animation_sha256": "8a1a8639a7a5d209f8837b91cd0bea99da97c762c007acc5b8d1dd392f874fa5",
+      "image_sha256": "3163273a856f522a4613aaf0c68bb9830862385481285c52c192a40e5be1dc06"
+    },
+    {
+      "id": 7,
+      "name": "07_凯迪拉克 CT5_过桥与悬架",
+      "car": "凯迪拉克 CT5",
+      "title": "过桥与悬架",
+      "group": "行驶",
+      "source": "Cadillac_CT5_MRC_3Q/成片_终版_v8_SU7精修.mp4",
+      "start": 16,
+      "end": 20,
+      "still": 18,
+      "note": "桥索提供速度参照，注意车身起伏和车轮接地点。",
+      "keywords": [
+        "过桥",
+        "颠簸",
+        "轮拱",
+        "过坎",
+        "减速带"
+      ],
+      "kinds": [
+        "damper"
+      ],
+      "adapt": "先对齐地面与轮胎，区分车轮响应和车身起伏。用本期道路重新设计运动幅度。",
+      "animation": "references/gallery/动图/07_凯迪拉克 CT5_过桥与悬架.webp",
+      "image": "references/gallery/静帧/07_凯迪拉克 CT5_过桥与悬架.jpg",
+      "animation_sha256": "21a96ec5562ea83c0bbeb67f08bd49f45c7d1c6a4678ce5f832ed0606915953c",
+      "image_sha256": "d5ec606eafa083bca6f093cf61eab87a462de5cfe5263f34f4893d85d93710ba"
+    },
+    {
+      "id": 8,
+      "name": "08_领克 900L_车尾扫过的范围",
+      "car": "领克 900L",
+      "title": "车尾扫过的范围",
+      "group": "俯视",
+      "source": "领克900L_V4_重渲/领克900L_后轮转向_v4.mp4",
+      "start": 68.75,
+      "end": 72.75,
+      "still": 72,
+      "note": "保留两侧障碍物，观察车尾转向时与障碍物的间距。",
+      "keywords": [
+        "后轮转向",
+        "车尾",
+        "障碍物",
+        "扫过",
+        "掉头",
+        "后轴转向"
+      ],
+      "kinds": [
+        "overhead"
+      ],
+      "adapt": "俯视下固定障碍物与车位边线，关注车尾外缘最近点。示意轨迹不能当实测距离。",
+      "animation": "references/gallery/动图/08_领克 900L_车尾扫过的范围.webp",
+      "image": "references/gallery/静帧/08_领克 900L_车尾扫过的范围.jpg",
+      "animation_sha256": "ac98a01331d0d7205ebb268c6ab27eb169efe7a17e32d90a1922e142f9c8f1d4",
+      "image_sha256": "544c0e698aeb94697789c352afb790b613d74b3ec67a3db8ec0ad62d049d95e9"
+    },
+    {
+      "id": 9,
+      "name": "09_岚图泰山_悬架与车身",
+      "car": "岚图泰山",
+      "title": "悬架与车身",
+      "group": "结构",
+      "source": "Voyah_Taishan_AirSusp_3Q/成片_终版_v3_沉稳配音.mp4",
+      "start": 16.5,
+      "end": 20.5,
+      "still": 19,
+      "note": "对照透视车身、悬架和起伏路面，只参考部件位置与遮挡。",
+      "keywords": [
+        "悬架",
+        "车身透视",
+        "空气弹簧",
+        "悬挂",
+        "簧上"
+      ],
+      "kinds": [
+        "cutaway",
+        "reservoir",
+        "chambers"
+      ],
+      "adapt": "只借鉴部件定位。用二维车身、机构和遮罩表现相对运动，勿照搬历史项目的三维制作方式。",
+      "animation": "references/gallery/动图/09_岚图泰山_悬架与车身.webp",
+      "image": "references/gallery/静帧/09_岚图泰山_悬架与车身.jpg",
+      "animation_sha256": "40bcc3e68153202eaa7ab4d53e77af7e74f66b131a747eaca73545c540d8a1e9",
+      "image_sha256": "a93f880696572935380ad267ade09a40c688206fd876213526f29e72412d815f"
+    },
+    {
+      "id": 10,
+      "name": "10_理想 i8_正面切到侧面",
+      "car": "理想 i8",
+      "title": "正面切到侧面",
+      "group": "转场",
+      "source": "i8_Aero/i8_release.mp4",
+      "start": 1.5,
+      "end": 5.5,
+      "still": 4.75,
+      "note": "先看正面轮廓，再换到侧面，让气流有空间沿车顶展开。",
+      "keywords": [
+        "气流",
+        "迎风",
+        "正面切",
+        "风洞",
+        "正侧切换"
+      ],
+      "kinds": [
+        "wind"
+      ],
+      "adapt": "分别生成正面和侧面车图，用车顶高度或车头方向承接，避免扭曲一张图切换机位。",
+      "animation": "references/gallery/动图/10_理想 i8_正面切到侧面.webp",
+      "image": "references/gallery/静帧/10_理想 i8_正面切到侧面.jpg",
+      "animation_sha256": "e09bf0f0dfd08f83a67920e3e210fcf9748a733792dec9ed8168c73fb5d51643",
+      "image_sha256": "fa949907439ce8531375bbb61f78519aee9ac35c41ec1f8d996c15f4d5a12a20"
+    },
+    {
+      "id": 11,
+      "name": "11_小米 N70_通勤与续航",
+      "car": "小米 N70",
+      "title": "通勤与续航",
+      "group": "数据",
+      "source": "N70/小米澎程N70_3Q智能_无进度条版.mp4",
+      "start": 51.25,
+      "end": 55.25,
+      "still": 53,
+      "note": "先在路线图上交代使用场景，再将比较落到两条刻度上。",
+      "keywords": [
+        "通勤",
+        "续航",
+        "路线",
+        "里程",
+        "周格"
+      ],
+      "kinds": [
+        "weekly",
+        "interval"
+      ],
+      "adapt": "先交代行程假设，再切到统一单位的比较。按本期工况重算刻度，保留条件说明。",
+      "animation": "references/gallery/动图/11_小米 N70_通勤与续航.webp",
+      "image": "references/gallery/静帧/11_小米 N70_通勤与续航.jpg",
+      "animation_sha256": "2b7f7d269820a1384650836c12ef5350c1c0a196d88ce7d41dde4e3a68f9ba1e",
+      "image_sha256": "2f2427fa7e4df4d4864781c90498fb808c509e4347ca365744548e1ab5460130"
+    },
+    {
+      "id": 12,
+      "name": "12_宝马 M4_弯道轨迹",
+      "car": "宝马 M4",
+      "title": "弯道轨迹",
+      "group": "行驶",
+      "source": "BMW_M4_3Q_v2/成片_v13.mp4",
+      "start": 63.5,
+      "end": 67.5,
+      "still": 65.25,
+      "note": "用固定俯拍观察入弯，让车辆沿路面曲线移动。",
+      "keywords": [
+        "过弯",
+        "弯道",
+        "入弯",
+        "轨迹",
+        "路径跟随"
+      ],
+      "kinds": [
+        "steering"
+      ],
+      "adapt": "先画道路中心线，再按轨迹切线对齐车头。曲线说明路径，不能凭这张图判断操控胜负。",
+      "animation": "references/gallery/动图/12_宝马 M4_弯道轨迹.webp",
+      "image": "references/gallery/静帧/12_宝马 M4_弯道轨迹.jpg",
+      "animation_sha256": "7e738579430aace0b074710e833bf3781be8dd5a9dd66e452106823e44869049",
+      "image_sha256": "c738207b084c047bf0ecb91f359435a9a162e17bc65384e77aa190fc176687b3"
+    },
+    {
+      "id": 13,
+      "name": "13_星越 L PLUS_后侧切正侧",
+      "car": "星越 L PLUS",
+      "title": "后侧切正侧",
+      "group": "转场",
+      "source": "星越L专项调优/星越L PLUS_回家试驾版_顶栏上移.mp4",
+      "start": 7.25,
+      "end": 11.25,
+      "still": 10.75,
+      "note": "从停车空间切到完整侧面，给下一组文字留出上方空间。",
+      "keywords": [
+        "后侧",
+        "外观",
+        "正侧亮相",
+        "车位切换",
+        "机位切换"
+      ],
+      "kinds": [
+        "hero"
+      ],
+      "adapt": "需要同时交代环境和车型时从斜角换到正侧，按新构图留标题空间，两张车图分开生成。",
+      "animation": "references/gallery/动图/13_星越 L PLUS_后侧切正侧.webp",
+      "image": "references/gallery/静帧/13_星越 L PLUS_后侧切正侧.jpg",
+      "animation_sha256": "b669e5fb0ef7a500f2f5042562336e9beb41e60cc08183959eb2b062cdf8550e",
+      "image_sha256": "f681cc2714f28579014893cd03927494e6d76813b701dea21a6ff00d87968289"
+    },
+    {
+      "id": 14,
+      "name": "14_理想 i8_双表盘同步读数",
+      "car": "理想 i8",
+      "title": "双表盘同步读数",
+      "group": "数据",
+      "source": "i8_Aero/i8_release.mp4",
+      "start": 91.75,
+      "end": 95.75,
+      "still": 95,
+      "note": "两组仪表使用相同单位和起点，随比较条件同步变化。",
+      "keywords": [
+        "双表盘",
+        "仪表",
+        "读数",
+        "同尺",
+        "数值对比",
+        "能耗"
+      ],
+      "kinds": [
+        "compare",
+        "energy"
+      ],
+      "adapt": "选择同单位、同起点的两组数值，按口播逐次出现。结论落定后留出读数时间。",
+      "animation": "references/gallery/动图/14_理想 i8_双表盘同步读数.webp",
+      "image": "references/gallery/静帧/14_理想 i8_双表盘同步读数.jpg",
+      "animation_sha256": "360a965ca95163cb68fde2458a5c46226856b823c36320ee1c85c3bcac74f469",
+      "image_sha256": "b6362587a2a0223b056ff48c54269b51cba52bd4d35d067d25bf807895683e91"
+    },
+    {
+      "id": 15,
+      "name": "15_小米 N70_四轮动力路径",
+      "car": "小米 N70",
+      "title": "四轮动力路径",
+      "group": "结构",
+      "source": "N70/小米澎程N70_3Q智能_无进度条版.mp4",
+      "start": 100.5,
+      "end": 104.5,
+      "still": 103.75,
+      "note": "轮组围住中间的动力部件，沿连接线观察动力去向。",
+      "keywords": [
+        "四轮",
+        "四驱",
+        "前后轴",
+        "动力分配",
+        "双电机"
+      ],
+      "kinds": [
+        "awd"
+      ],
+      "adapt": "先确认轴和电机数量，再依次高亮传动路径。轮组转动与路径点亮分别控制。",
+      "animation": "references/gallery/动图/15_小米 N70_四轮动力路径.webp",
+      "image": "references/gallery/静帧/15_小米 N70_四轮动力路径.jpg",
+      "animation_sha256": "e154a7606610fb9514890110635149f527721149d5e81a38b8ed1740bfc50e00",
+      "image_sha256": "d3d32d3c214dc09fb06c41373800cdff616231b6403dbc6ced4f9efd53a9289b"
+    }
+  ],
+  "使用方式": "动图和静帧路径相对 Skill 根目录，原片名称只供溯源。按解释目标选看。历史截图、动图及数字不直接用于新题。"
+}

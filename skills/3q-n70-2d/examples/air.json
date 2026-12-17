@@ -1,0 +1,38 @@
+{
+  "section": "036   /   组件测试",
+  "frames": 218,
+  "shots": [
+    {
+      "kind": "chambers",
+      "title": "三个气室怎样连通",
+      "valves_at": 102,
+      "frames": 218,
+      "cues": [
+        {
+          "start": 0,
+          "end": 61,
+          "text": "三室全通，容积最大"
+        },
+        {
+          "start": 61,
+          "end": 102,
+          "text": "软吞细碎颠簸"
+        },
+        {
+          "start": 102,
+          "end": 163,
+          "text": "双阀齐关，只留主室"
+        },
+        {
+          "start": 163,
+          "end": 218,
+          "text": "瞬间化身刚性立柱"
+        }
+      ],
+      "note": "原理示意 · 历史口播节选"
+    }
+  ],
+  "subtitles": true,
+  "narration": false,
+  "bgm": false
+}

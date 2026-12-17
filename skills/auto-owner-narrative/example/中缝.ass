@@ -1,0 +1,36 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+ScaledBorderAndShadow: yes
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Microsoft YaHei,64,&H00FFFFFF,&H00FFFFFF,&H00232424,&H60000000,-1,0,0,0,100,100,0,0,1,3.2,0,5,38,38,0,1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.42,0:00:02.11,Default,,0,0,0,,{\an5\pos(540,960)}下雨天到了车边
+Dialogue: 0,0:00:02.12,0:00:04.74,Default,,0,0,0,,{\an5\pos(540,960)}我手里这把滴水的伞该往哪儿搁
+Dialogue: 0,0:00:05.23,0:00:06.71,Default,,0,0,0,,{\an5\pos(540,960)}一只手拉车门
+Dialogue: 0,0:00:06.72,0:00:08.36,Default,,0,0,0,,{\an5\pos(540,960)}另一只手还举着伞
+Dialogue: 0,0:00:09.07,0:00:11.33,Default,,0,0,0,,{\an5\pos(540,960)}往副驾上一扔倒是省事
+Dialogue: 0,0:00:11.34,0:00:13.74,Default,,0,0,0,,{\an5\pos(540,960)}可等人上车还得先擦座椅
+Dialogue: 0,0:00:14.43,0:00:16.91,Default,,0,0,0,,{\an5\pos(540,960)}小米YU7有个地方挺顺手
+Dialogue: 0,0:00:16.92,0:00:18.66,Default,,0,0,0,,{\an5\pos(540,960)}打开前门就能找着
+Dialogue: 0,0:00:19.35,0:00:21.20,Default,,0,0,0,,{\an5\pos(540,960)}顺着内把手往下看
+Dialogue: 0,0:00:21.21,0:00:23.15,Default,,0,0,0,,{\an5\pos(540,960)}手伸进门板储物格
+Dialogue: 0,0:00:23.16,0:00:25.72,Default,,0,0,0,,{\an5\pos(540,960)}靠里面还有个放折叠伞的位置
+Dialogue: 0,0:00:26.43,0:00:28.44,Default,,0,0,0,,{\an5\pos(540,960)}我会先在车外抖掉水
+Dialogue: 0,0:00:28.46,0:00:29.77,Default,,0,0,0,,{\an5\pos(540,960)}把伞骨拢齐
+Dialogue: 0,0:00:29.78,0:00:31.48,Default,,0,0,0,,{\an5\pos(540,960)}再绕一圈扣好伞带
+Dialogue: 0,0:00:32.19,0:00:33.97,Default,,0,0,0,,{\an5\pos(540,960)}伞尖朝里送进去
+Dialogue: 0,0:00:33.98,0:00:36.49,Default,,0,0,0,,{\an5\pos(540,960)}把伞柄留在伸手够得着的地方
+Dialogue: 0,0:00:37.19,0:00:39.14,Default,,0,0,0,,{\an5\pos(540,960)}看这把带黄绳的小伞
+Dialogue: 0,0:00:39.15,0:00:41.24,Default,,0,0,0,,{\an5\pos(540,960)}收好以后只露出个把儿
+Dialogue: 0,0:00:41.95,0:00:44.28,Default,,0,0,0,,{\an5\pos(540,960)}换自己的伞得先试试大小
+Dialogue: 0,0:00:44.29,0:00:46.59,Default,,0,0,0,,{\an5\pos(540,960)}收起来太粗的就别硬塞
+Dialogue: 0,0:00:47.27,0:00:49.12,Default,,0,0,0,,{\an5\pos(540,960)}这么放我最喜欢的一点
+Dialogue: 0,0:00:49.13,0:00:51.07,Default,,0,0,0,,{\an5\pos(540,960)}是到了地方雨还没停
+Dialogue: 0,0:00:51.08,0:00:53.64,Default,,0,0,0,,{\an5\pos(540,960)}手往门边一伸就能摸到伞柄
+Dialogue: 0,0:00:54.35,0:00:56.36,Default,,0,0,0,,{\an5\pos(540,960)}回家我会把伞带上楼
+Dialogue: 0,0:00:56.38,0:00:57.54,Default,,0,0,0,,{\an5\pos(540,960)}撑开晾干
+Dialogue: 0,0:00:57.55,0:00:59.55,Default,,0,0,0,,{\an5\pos(540,960)}下次出门再放回手边

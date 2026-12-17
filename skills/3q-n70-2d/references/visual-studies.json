@@ -1,0 +1,289 @@
+{
+  "说明": "已存项目的二维技术演示，未新增口播。保留基础测试的字幕时段。仅用于观察，角度与速度为假设。历史源图与完整生成回执不随包提供，不可作为新项目素材或来源凭证。",
+  "图层": {
+    "top.png": {
+      "project": "领克900L_V4_重渲/assets",
+      "original": "top.png",
+      "original_sha256": "9c84dce9218183b2c7451c6eb0b9d39a58be76acb845e188a6102a0c019a9a69",
+      "empty_tile": null,
+      "layer_sha256": "9c84dce9218183b2c7451c6eb0b9d39a58be76acb845e188a6102a0c019a9a69"
+    },
+    "asphalt.png": {
+      "project": "领克900L_V4_重渲/assets",
+      "original": "asphalt.png",
+      "original_sha256": "1f2f8fa257d4839b6f794629ac57f809b48107f318c58be4f822588993bf5d9f",
+      "empty_tile": null,
+      "layer_sha256": "1f2f8fa257d4839b6f794629ac57f809b48107f318c58be4f822588993bf5d9f"
+    },
+    "side.png": {
+      "project": "i8_Aero",
+      "original": "side.png",
+      "original_sha256": "c3825a6b5a7cae368404a0664252c1aae44af3193c838c3a38dcdfd20bd8936a",
+      "empty_tile": null,
+      "layer_sha256": "c3825a6b5a7cae368404a0664252c1aae44af3193c838c3a38dcdfd20bd8936a"
+    },
+    "road.png": {
+      "project": "i8_Aero",
+      "original": "sets.png",
+      "original_sha256": "7074d2d11b1be19272264978cd483f6404d7a4d66a3a41d612d2e761d2ba7db6",
+      "empty_tile": [
+        512,
+        0,
+        1024,
+        768
+      ],
+      "layer_sha256": "172e6967656e2b1c1224bcc5026cefd78fe01936c3d2585d60a15882068733fd"
+    },
+    "bench.png": {
+      "project": "N70",
+      "original": "sets.png",
+      "original_sha256": "d0bfccedcd9f4e0b215bd2d2416e98151be3aa6401a44273c1d051e953e12b0c",
+      "empty_tile": [
+        0,
+        0,
+        512,
+        768
+      ],
+      "layer_sha256": "a9881f5710319807587ea11c326b2956f51d6c97a9cebf5aae7636e728fd9484"
+    }
+  },
+  "参数": {
+    "turn": {
+      "section": "后轮转向    /    方向关系",
+      "frames": 229,
+      "shots": [
+        {
+          "kind": "overhead",
+          "title": "前轮角度不变",
+          "front_deg": 22,
+          "rear_deg": -6,
+          "wheelbase": 3,
+          "track": 1.7,
+          "front_fixed": true,
+          "rear_at": 0.27510917030567683,
+          "frames": 229,
+          "cues": [
+            {
+              "start": 0,
+              "end": 63,
+              "text": "现在前轮保持同样的角度"
+            },
+            {
+              "start": 63,
+              "end": 109,
+              "text": "把后轮往右拨一点"
+            },
+            {
+              "start": 118,
+              "end": 144,
+              "text": "车头向左走"
+            },
+            {
+              "start": 144,
+              "end": 181,
+              "text": "后轴同时往右带"
+            },
+            {
+              "start": 181,
+              "end": 229,
+              "text": "车身转过同一个角度"
+            }
+          ],
+          "note": "假设几何示意 · 非车型参数",
+          "background_mode": "ai",
+          "first_ai": true,
+          "scrim": [
+            190,
+            237
+          ],
+          "typography": {
+            "at": [
+              70,
+              280
+            ],
+            "size": 73,
+            "second": "后轮反向转动",
+            "second_size": 90,
+            "line_gap": 101
+          },
+          "car": "top.png",
+          "view": "top",
+          "axles": [
+            0.212,
+            0.793,
+            0.82
+          ],
+          "yaw_at": 118,
+          "yaw_deg": 9,
+          "background": "asphalt.png",
+          "scene_push": 0.027
+        }
+      ],
+      "subtitles": true,
+      "narration": false,
+      "bgm": false
+    },
+    "drag": {
+      "section": "空气动力学    /    速度与阻力",
+      "frames": 192,
+      "shots": [
+        {
+          "kind": "wind",
+          "title": "车速翻倍",
+          "v1": 60,
+          "v2": 120,
+          "unit": "km/h",
+          "beats": [
+            27,
+            68,
+            123
+          ],
+          "frames": 192,
+          "cues": [
+            {
+              "start": 0,
+              "end": 27,
+              "text": "假设没有自然风"
+            },
+            {
+              "start": 27,
+              "end": 68,
+              "text": "同一辆车从时速 60 公里"
+            },
+            {
+              "start": 68,
+              "end": 100,
+              "text": "提高到 120 公里"
+            },
+            {
+              "start": 100,
+              "end": 123,
+              "text": "速度翻了一倍"
+            },
+            {
+              "start": 123,
+              "end": 182,
+              "text": "空气阻力却变成了原来的 4 倍"
+            }
+          ],
+          "note": "原理示意 · 历史口播节选",
+          "background_mode": "ai",
+          "first_ai": true,
+          "scrim": [
+            220,
+            246
+          ],
+          "typography": {
+            "at": [
+              68,
+              300
+            ],
+            "size": 90,
+            "second": "风阻变多少？",
+            "second_size": 98,
+            "line_gap": 119
+          },
+          "car": "side.png",
+          "background": "road.png",
+          "width": 932,
+          "ground": 1115,
+          "horizon": 947,
+          "view": "side",
+          "side_view": true,
+          "wheels": [
+            [
+              0.22697974217311234,
+              0.787292817679558,
+              0.06537753222836096
+            ],
+            [
+              0.8287292817679558,
+              0.787292817679558,
+              0.06537753222836096
+            ]
+          ],
+          "speed": [
+            [
+              0,
+              225
+            ],
+            [
+              68,
+              225
+            ],
+            [
+              111,
+              450
+            ],
+            [
+              192,
+              450
+            ]
+          ],
+          "track": 1,
+          "glint": true
+        }
+      ],
+      "subtitles": true,
+      "narration": false,
+      "bgm": false
+    },
+    "air": {
+      "section": "空气悬架    /    工作原理",
+      "frames": 218,
+      "shots": [
+        {
+          "kind": "reservoir",
+          "title": "三个气室",
+          "valves_at": 102,
+          "frames": 218,
+          "cues": [
+            {
+              "start": 0,
+              "end": 61,
+              "text": "三室全通，容积最大"
+            },
+            {
+              "start": 61,
+              "end": 102,
+              "text": "软吞细碎颠簸"
+            },
+            {
+              "start": 102,
+              "end": 163,
+              "text": "双阀齐关，只留主室"
+            },
+            {
+              "start": 163,
+              "end": 218,
+              "text": "瞬间化身刚性立柱"
+            }
+          ],
+          "note": "原理示意 · 历史口播节选",
+          "background_mode": "ai",
+          "first_ai": true,
+          "scrim": [
+            166,
+            214
+          ],
+          "typography": {
+            "at": [
+              540,
+              295
+            ],
+            "align": "center",
+            "size": 78,
+            "second": "怎么切换？",
+            "second_size": 100,
+            "line_gap": 112
+          },
+          "background": "bench.png",
+          "scene_push": 0.038
+        }
+      ],
+      "subtitles": true,
+      "narration": false,
+      "bgm": false
+    }
+  }
+}

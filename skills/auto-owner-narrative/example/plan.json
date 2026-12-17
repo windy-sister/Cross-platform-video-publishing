@@ -1,0 +1,71 @@
+{
+  "shots": [
+    {
+      "file": "umbrella.mp4",
+      "frames": 125,
+      "start": 1.2
+    },
+    {
+      "file": "handle.mp4",
+      "frames": 96,
+      "start": 0.72
+    },
+    {
+      "file": "镜头/361.mp4",
+      "frames": 134,
+      "start": 0
+    },
+    {
+      "file": "镜头/360.mp4",
+      "frames": 123,
+      "start": 0
+    },
+    {
+      "file": "镜头/door3.mp4",
+      "frames": 177,
+      "start": 0
+    },
+    {
+      "file": "镜头/fold.mp4",
+      "frames": 144,
+      "start": 0
+    },
+    {
+      "file": "镜头/door4.mp4",
+      "frames": 125,
+      "start": 0
+    },
+    {
+      "file": "镜头/door2.mp4",
+      "frames": 119,
+      "start": 0
+    },
+    {
+      "file": "镜头/folded.mp4",
+      "frames": 133,
+      "start": 0
+    },
+    {
+      "file": "glass.mp4",
+      "frames": 101,
+      "start": 0.7
+    },
+    {
+      "file": "镜头/367.mp4",
+      "frames": 76,
+      "start": 0
+    },
+    {
+      "file": "镜头/home.mp4",
+      "frames": 56,
+      "start": 0
+    },
+    {
+      "file": "镜头/dry.mp4",
+      "frames": 91,
+      "start": 0
+    }
+  ],
+  "captions": "中缝.ass",
+  "mix": "混音.wav"
+}

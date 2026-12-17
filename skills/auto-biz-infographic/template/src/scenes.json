@@ -1,0 +1,156 @@
+[
+  {
+    "startSec": 0,
+    "endSec": 3,
+    "badge": "破局逆袭 · 高端小车",
+    "title1": "连传统大牌都啃不动的死局",
+    "title2": "均价过 12 万，凭啥越卖越好？",
+    "subtitle": "均价过12万的精品小车凭啥越卖越好？",
+    "showAi": true,
+    "stage": {
+      "type": "car_lane",
+      "pill": "10万+ 精品纯电小车突围",
+      "caption": "高辨识度外观 + 城市穿梭灵巧姿态"
+    },
+    "bottom": {
+      "type": "kpi3",
+      "items": [
+        {"value": "12万+", "label": "均价不靠低价内卷", "accent": "lime"},
+        {"value": "10,000+", "label": "单月销量破万", "accent": "coral"},
+        {"value": "10万台+", "label": "累计交付冲线", "accent": "cyan"}
+      ]
+    }
+  },
+  {
+    "startSec": 3,
+    "endSec": 6,
+    "badge": "立项初衷 · 欧标研发",
+    "title1": "按欧洲精品小车高标准打造",
+    "title2": "安全五星降维直击国内蓝海",
+    "subtitle": "本来就是按欧洲精品小车的标准造的",
+    "stage": {
+      "type": "map_shield",
+      "pill": "EURO NCAP · 欧洲高标准架构",
+      "caption": "中欧双五星安全标准 · 降维落地国内市场"
+    },
+    "bottom": {
+      "type": "compare2",
+      "left": {"title": "欧标紧凑车身", "desc": "灵巧好开 · 高刚度车身架构"},
+      "right": {"title": "改先国内上市", "desc": "意外激活 12 万级精品小车空白市场"}
+    }
+  },
+  {
+    "startSec": 6,
+    "endSec": 9,
+    "badge": "一年半后 · 戏剧反转",
+    "title1": "多数新车三个月断崖掉量",
+    "title2": "它却一年半反手一路爬坡破万",
+    "subtitle": "一年半后反手一路爬坡，单月销量直接破万",
+    "stage": {
+      "type": "trend_curve",
+      "direction": "up",
+      "pill": "单月破万 10,000+ 逆势暴走",
+      "highlightLabel": "均价 12 万+ 持续走高"
+    },
+    "bottom": {
+      "type": "kpi3",
+      "items": [
+        {"value": "10,000+", "label": "单月销量破万", "accent": "lime"},
+        {"value": "18个月", "label": "不靠降价持续爬坡", "accent": "cyan"},
+        {"value": "TOP 1", "label": "细分市场标杆", "accent": "coral"}
+      ]
+    }
+  },
+  {
+    "startSec": 9,
+    "endSec": 12,
+    "badge": "第一步硬棋 · 空白蓝海",
+    "title1": "操盘手早看透高线城市真实热度",
+    "title2": "一线与新一线需求远超初期预期",
+    "subtitle": "因为他早就看透了高线城市的真实区域数据",
+    "stage": {
+      "type": "radar_bar",
+      "pill": "高线城市真实热度冲顶",
+      "barValue": "9,979+",
+      "barSub": "远超三五千保守预期"
+    },
+    "bottom": {
+      "type": "banner",
+      "title": "看透区域真实需求，心里早就有底",
+      "desc": "不卷 7 万代步车，精准接住豪华小车痛点"
+    }
+  },
+  {
+    "startSec": 12,
+    "endSec": 15,
+    "badge": "高配占比 · 拒绝将就",
+    "title1": "85% 以上用户直接买高配版",
+    "title2": "质感与丝滑车机才是硬通货",
+    "subtitle": "高线城市家庭第二台车，照样要质感、要好车机",
+    "stage": {
+      "type": "progress_bar",
+      "pill": "高配版选购占比",
+      "label": "不将就丐版 · 直接上高配",
+      "percent": 85,
+      "valueText": "85%+"
+    },
+    "bottom": {
+      "type": "compare2",
+      "left": {"title": "精致质感 + 丝滑车机", "desc": "精准打中豪华小车体验短板"},
+      "right": {"title": "25% 原本开 BBA", "desc": "家里主力豪华车，第二台绝不凑合"}
+    }
+  },
+  {
+    "startSec": 15,
+    "endSec": 18,
+    "badge": "第二步硬棋 · 经典车养护",
+    "title1": "拒绝一年一改款背刺老车主",
+    "title2": "口碑与保值率，越滚越厚！",
+    "subtitle": "不靠频繁换代让老车主吃亏，口碑越滚越厚",
+    "stage": {
+      "type": "snowball_steps",
+      "pill": "拒绝「一年一改款」背刺老车主"
+    },
+    "bottom": {
+      "type": "banner",
+      "title": "小车也能做传世经典款",
+      "desc": "轮廓一眼识破 · 内核年年进化"
+    }
+  },
+  {
+    "startSec": 18,
+    "endSec": 21,
+    "badge": "第三步硬棋 · 街头活招牌",
+    "title1": "普通家用车 10 万台全长一个样",
+    "title2": "轻改装让每台车都是街头活招牌",
+    "subtitle": "不狂砸硬广，靠路上高回头率就能持续拉新",
+    "stage": {
+      "type": "grid_vs_hero",
+      "pill": "千篇一律工业品 vs 街头移动招牌",
+      "heroLabel": "原厂轻改涂装",
+      "heroSub": "拉进普通人的生活"
+    },
+    "bottom": {
+      "type": "compare2",
+      "left": {"title": "路上口碑自裂变", "desc": "高回头率自带自然流量"},
+      "right": {"title": "告别硬核高门槛", "desc": "不改电机不改排气，轻改就很好玩"}
+    }
+  },
+  {
+    "startSec": 21,
+    "endSec": 24,
+    "badge": "换电兜底 · 痛点全杀",
+    "title1": "3 分钟全自动换电 + 可升级大电池",
+    "title2": "免去冬天拔枪 · 兜住衰减残值",
+    "subtitle": "3分钟全自动换电加可升级大电池，彻底兜底残值",
+    "stage": {
+      "type": "facility_3d",
+      "pill": "3 分钟全自动换电演示"
+    },
+    "bottom": {
+      "type": "compare2",
+      "left": {"title": "冬天不用冻手拔枪", "desc": "全程坐车里吹暖气 3 分钟满电"},
+      "right": {"title": "兜住衰减与残值", "desc": "开再久也不怕电池老化亏残值"}
+    }
+  }
+]

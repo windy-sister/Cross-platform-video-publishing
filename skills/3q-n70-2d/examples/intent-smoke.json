@@ -1,0 +1,25 @@
+{
+  "engine": "scenes",
+  "frames": 192,
+  "narration": false,
+  "bgm": false,
+  "subtitles": true,
+  "shots": [
+    {
+      "kind": "gears",
+      "teeth": [
+        16,
+        24
+      ],
+      "speed_deg": 95,
+      "frames": 192,
+      "title": "齿轮传动",
+      "note": "原理示意",
+      "subtitle": "观察啮合处",
+      "purpose": "两轮怎样传递运动",
+      "fixed": "两轮中心距",
+      "action": "以齿数比反向转动",
+      "next_subject": "在啮合处收束"
+    }
+  ]
+}

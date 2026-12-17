@@ -1,0 +1,3 @@
+interface:
+  display_name: "视频剪辑创作"
+  short_description: "根据素材编排镜头与字幕，支持单人物评论、双人物故事和竖屏混剪。"

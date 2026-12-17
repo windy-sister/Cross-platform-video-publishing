@@ -1,0 +1,11 @@
+{
+  "video-style-36-n70-2d": {
+    "provider": "fish",
+    "model": "drama-3",
+    "voice_name": "汽车机械图文解说",
+    "reference_id": "041fa06be79d429d88496bb304d9ded9",
+    "speed": 1.0,
+    "temperature": 0.6,
+    "top_p": 0.72
+  }
+}

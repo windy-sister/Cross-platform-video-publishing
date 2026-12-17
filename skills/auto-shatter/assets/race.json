@@ -1,0 +1,56 @@
+{
+  "size":[1080,1920], "fps":30, "seed":38,
+  "series":"拆车实验室   /   盘式制动", "accent":"#FF5823",
+  "style":"race", "beat":{"bpm":150,"gain":0.60},
+  "cycle":true,
+  "scenes":[
+    {
+      "src":"race.mp4","seconds":1.6,
+      "headline":["怎么","刹住？"],"reveal":-0.32,"tag":"拆开前轮找答案",
+      "voice":[{"src":"race-vo/01.wav","text":"车是怎么停下的？","at":0.04,"gain":1.45}],
+      "exit":{"type":"slash","sfx":0.79}
+    },
+    {
+      "src":"race.mp4","in":1.6,"seconds":1.2,
+      "headline":["盯住","前轮"],"tag":"跟着轮心往里看","heading_at":[0.5,0.125],
+      "exit":{"type":"tunnel","at":[0.52,0.50],"sfx":0.81}
+    },
+    {
+      "src":"race.mp4","in":2.8,"seconds":2,
+      "headline":["移开","车轮"],"tag":"露出制动装置",
+      "voice":[{"src":"race-vo/03.wav","text":"拆下车轮，看到没？","at":0.24,"gain":1.5}],
+      "labels":[{"text":"刹车盘","time":[1.04,2.35],"pos":[0.58,0.313],"size":56,"point":[0.351,0.381]}],
+      "exit":{"type":"shatter","at":[0.30,0.409],"duration":0.43,"rays":23,"sfx":0.72}
+    },
+    {
+      "src":"race.mp4","in":4.8,"seconds":1.6,"light":true,
+      "headline":["刹车","盘"],"tag":"跟着车轮一起转","reveal":0.265,
+      "voice":[{"src":"race-vo/04.wav","text":"盘跟着轮转。","at":0.27,"gain":1.45}],
+      "exit":{"type":"rotor","at":[0.51,0.50],"reverse":true,"sfx":0.78}
+    },
+    {
+      "src":"race.mp4","in":6.4,"seconds":2,
+      "headline":["两片","夹一盘"],"tag":"刹车片分列两侧",
+      "voice":[{"src":"race-vo/05.wav","text":"两边是刹车片。","at":0.33,"gain":1.5}],
+      "exit":{"type":"split","at":[0.5,0.5],"sfx":0.88}
+    },
+    {
+      "src":"race.mp4","in":8.4,"seconds":1.6,
+      "headline":["向内","夹紧"],"tag":"踩下刹车踏板",
+      "voice":[{"src":"race-vo/06.wav","text":"一踩，夹紧！","at":0.21,"gain":1.53}],
+      "exit":{"type":"glitch","duration":0.20,"sfx":0.70}
+    },
+    {
+      "src":"race.mp4","in":10,"seconds":1.6,
+      "headline":["摩擦","减速"],"heading_at":[0.5,0.112],"headline_px":159,"motion":0.04,"tag":"盘和车轮一起减速","tag_y":0.842,
+      "voice":[{"src":"race-vo/07.wav","text":"摩擦让车减速。","at":0.14,"gain":1.5}],
+      "exit":{"type":"wave","at":[0.735,0.37],"duration":0.47,"sfx":0.91}
+    },
+    {
+      "src":"race.mp4","in":11.6,"seconds":2.8,
+      "headline":["摩擦","生热"],"tag":"大部分动能转化为热",
+      "labels":[{"text":"颜色仅示意温度变化","time":[0.62,3.2],"pos":[0.5,0.868],"size":34,"align":"center"}],
+      "voice":[{"src":"race-vo/08.wav","text":"大部分动能，变成了热。","at":0.36,"gain":1.55}]
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "SKILL.md": "a168a9ec6db85f1496384eb3b0006c09e535a051d69d8411cacd53ca7145d6ef",
+  "example/README.md": "3c87b1b9dce6d90d6a39fc12bc07d4107ea412628abfc93e0bb00a646e5225c2",
+  "example/captions.ass": "9b8c6fc3325987ae0f4d7d566ab85875d49f57fe655d907461940e82789f710c",
+  "example/render.py": "bbbefc194b99877109cd507bf9abd53a0c3fb4d6a045852e1dda42425279f3b5",
+  "example/requirements.lock": "a396592bbb202306b647e43ec4d58fec068ab4193ca632c4edf38f8e70353122",
+  "example/script.txt": "900c7b11bb6591a4a8e5157bd3a0c247341263542f96a328d9788674ff40205d",
+  "references/audio.md": "631830951bb27e536a8b58fc0b03dd270a54d1e4292bd0ea204fc5bbea410614",
+  "references/composition.csv": "5ec810c57913035eb3c2283f2adbe265ab1dee64014363129cdaa4907625210c",
+  "references/directing.md": "0459030b723a1e4d70a7799048d50d47a06dd922875bd61ac15ce52abb9a9f79",
+  "references/shots.csv": "c5423c28613614d1bad3ccd65337420927c9cdf223b3e25d948a0c9c2415e43a",
+  "scripts/bgm_segment_bounds.py": "84753c79af3d15f9126049269df7e042aeef875a64a88ee583a2924f513594af",
+  "scripts/find_bgm.py": "3700f989f275a386c8bc053deb625e60172e48160941362556b07db5e71f5148",
+  "templates/review.md": "36269bd496b048287cf5a4fd6445e0144e03b4b4d48ab1d3d20c2c6376935321",
+  "templates/shots.csv": "43f80af40a6152cdfd0fe3c388227669a43b716e3de4b64b884367a6bfa72337",
+  "templates/start.md": "47195f1daf5390dbaece9afed701dcbc76351d3c3352685b8d4549d7175bb9bf"
+}

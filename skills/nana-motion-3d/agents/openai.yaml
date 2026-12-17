@@ -1,0 +1,4 @@
+interface:
+  display_name: "Nana 立体叙事动画"
+  short_description: "复刻职场双打的空间感、主体动作与镜头节奏，制作立体职场短视频"
+  default_prompt: "用 $nana-motion-3d 制作一条有网球版动感的 Nana 职场短视频。"

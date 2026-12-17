@@ -1,0 +1,190 @@
+{
+  "id": "036-m7-frunk",
+  "title": "问界新 M7 · 四驱版前备箱少了 61 升",
+  "classification": "优秀视频参考",
+  "score": 80,
+  "out_of": 100,
+  "rated_by": "用户",
+  "fps": 24,
+  "video": "m7.mp4",
+  "sha256": "366ae916bb51c7af074f6960c9f4cba6c635c2f91236b3bb581595f3052be1eb",
+  "voice": {
+    "name": "汽车机械图文解说",
+    "reference_id": "041fa06be79d429d88496bb304d9ded9",
+    "model": "drama-3",
+    "speed": 1.0
+  },
+  "chapters": [
+    {
+      "start_frame": 0,
+      "end_exclusive": 119,
+      "start": "00:00.00",
+      "subject": "车身尺寸没变",
+      "anchor": "正侧轮心与地面",
+      "action": "标出长度，俯视补充宽度",
+      "voice": "同样是问界新 M7 纯电版车身一样长、一样宽"
+    },
+    {
+      "start_frame": 119,
+      "end_exclusive": 220,
+      "start": "00:04.96",
+      "subject": "四驱少了多少空间？",
+      "anchor": "车头与行李舱",
+      "action": "侧切到打开的前舱，读数到位",
+      "voice": "怎么选了四驱前备箱就少了 61 升？"
+    },
+    {
+      "start_frame": 220,
+      "end_exclusive": 311,
+      "start": "00:09.17",
+      "subject": "五座 · 纯电 Max",
+      "anchor": "前机盖支点",
+      "action": "同尺度俯视比对前舱，沿口沿上揭转向已开盖正面",
+      "voice": "咱们就拿五座的纯电 Max 来比掀开前机盖"
+    },
+    {
+      "start_frame": 311,
+      "end_exclusive": 428,
+      "start": "00:12.96",
+      "subject": "同一处，装得下多少？",
+      "anchor": "前舱口沿",
+      "action": "同位置更新容积读数与刻度",
+      "voice": "后驱版能装 206 升四驱版只剩 145 升"
+    },
+    {
+      "start_frame": 428,
+      "end_exclusive": 531,
+      "start": "00:17.83",
+      "subject": "从两个前轮之间找",
+      "anchor": "前轴中心线",
+      "action": "车头透视，沿轮轴汇合",
+      "voice": "这 61 升去哪儿了？得从两个前轮中间找答案"
+    },
+    {
+      "start_frame": 531,
+      "end_exclusive": 737,
+      "start": "00:22.12",
+      "subject": "后轮推着车走",
+      "anchor": "后轮轮心",
+      "action": "踏板下压，电机与后轮联动",
+      "voice": "先看后驱版踩下加速踏板后面这台 227 千瓦的电机带着两个后轮转推着整辆车往前走"
+    },
+    {
+      "start_frame": 737,
+      "end_exclusive": 776,
+      "start": "00:30.71",
+      "subject": "前轮为什么也在转？",
+      "anchor": "前轮轮心",
+      "action": "继续跟拍，前轮局部标记",
+      "voice": "前轮也跟着转"
+    },
+    {
+      "start_frame": 776,
+      "end_exclusive": 895,
+      "start": "00:32.33",
+      "subject": "前轴没有驱动电机",
+      "anchor": "前轮和后轴",
+      "action": "前轮向内扫过空位",
+      "voice": "可你顺着前轮往车身中间找找不到一台驱动它的电机"
+    },
+    {
+      "start_frame": 895,
+      "end_exclusive": 983,
+      "start": "00:37.29",
+      "subject": "多留一块储物空间",
+      "anchor": "前舱口沿",
+      "action": "显露后驱版容积",
+      "voice": "所以在前机盖下面就能腾出更大的地方放东西"
+    },
+    {
+      "start_frame": 983,
+      "end_exclusive": 1139,
+      "start": "00:40.96",
+      "subject": "再加一台前电机",
+      "anchor": "固定前后轴距",
+      "action": "保留后电机，前桥落位",
+      "voice": "换成四驱版后面那台电机还在两个前轮之间又多了一台 160 千瓦的电机"
+    },
+    {
+      "start_frame": 1139,
+      "end_exclusive": 1233,
+      "start": "00:47.46",
+      "subject": "动力怎么到前轮？",
+      "anchor": "前轮与轴线",
+      "action": "前桥局部透视放大",
+      "voice": "这台电机怎么把劲儿传到左右两个前轮上？"
+    },
+    {
+      "start_frame": 1233,
+      "end_exclusive": 1326,
+      "start": "00:51.38",
+      "subject": "转速降下来，扭矩放大",
+      "anchor": "啮合点与两个轴心",
+      "action": "小齿轮带动大齿轮，方向相反",
+      "voice": "电机转得快先经过齿轮减速把扭矩放大"
+    },
+    {
+      "start_frame": 1326,
+      "end_exclusive": 1496,
+      "start": "00:55.25",
+      "subject": "左右各有一根半轴",
+      "anchor": "差速器中心",
+      "action": "沿左右轴逐根点亮到车轮",
+      "voice": "再通过差速器分到左右两根半轴上一根连着左前轮一根连着右前轮"
+    },
+    {
+      "start_frame": 1496,
+      "end_exclusive": 1599,
+      "start": "01:02.33",
+      "subject": "前轮也能拉着车走",
+      "anchor": "前后轮接地",
+      "action": "双轴发力与地面位移同步",
+      "voice": "前电机一出力两个前轮也能拉着车往前跑"
+    },
+    {
+      "start_frame": 1599,
+      "end_exclusive": 1673,
+      "start": "01:06.62",
+      "subject": "电驱正好有 61 升大？",
+      "anchor": "电驱轴线",
+      "action": "框定总成，容积提出疑问",
+      "voice": "那这套东西正好有 61 升大吗？"
+    },
+    {
+      "start_frame": 1673,
+      "end_exclusive": 1849,
+      "start": "01:09.71",
+      "subject": "看前备箱的底部",
+      "anchor": "前舱开口与车轮",
+      "action": "箱体剖面为前电驱留空间",
+      "voice": "你看前备箱它就像个敞口的盆底下多了一套电驱盆底和侧壁就得给它让地方"
+    },
+    {
+      "start_frame": 1849,
+      "end_exclusive": 1946,
+      "start": "01:17.04",
+      "subject": "有空隙，行李也放不进",
+      "anchor": "箱壁轮廓",
+      "action": "标注舱外缝隙与舱内行李",
+      "voice": "哪怕旁边还留着空隙你的行李也塞不进去"
+    },
+    {
+      "start_frame": 1946,
+      "end_exclusive": 2070,
+      "start": "01:21.08",
+      "subject": "差的是储物容积",
+      "anchor": "同一容量刻度",
+      "action": "两条刻度回扣容积差",
+      "voice": "所以这 61 升量的是两个前备箱能装多少东西的差距"
+    },
+    {
+      "start_frame": 2070,
+      "end_exclusive": 2213,
+      "start": "01:26.25",
+      "subject": "容积差 ≠ 电机体积",
+      "anchor": "打开的前备箱",
+      "action": "读数与实车收尾",
+      "voice": "至于前电机本身有多大光拿这两个数一减可算不出来"
+    }
+  ]
+}

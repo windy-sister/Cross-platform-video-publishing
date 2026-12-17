@@ -1,0 +1,208 @@
+{
+  "id": "036-t9-steering",
+  "title": "方程豹钛9 · 方向盘收起来了，谁来转前轮？",
+  "classification": "结构解说参考",
+  "score": 75,
+  "out_of": 100,
+  "rated_by": "用户",
+  "fps": 24,
+  "video": "t9.mp4",
+  "sha256": "9d0411d18f05cd485fe33708f476b1e7e240814d8a6798c361421e09df3ceb4b",
+  "voice": {
+    "name": "汽车机械图文解说",
+    "reference_id": "041fa06be79d429d88496bb304d9ded9",
+    "model": "drama-3",
+    "speed": 1.0
+  },
+  "chapters": [
+    {
+      "start_frame": 0,
+      "end_exclusive": 30,
+      "start": "00:00.00",
+      "subject": "方程豹钛9",
+      "anchor": "车头日行灯和轮心",
+      "action": "从前轮拉到全车，明确折叠智舱版",
+      "voice": "方程豹钛9"
+    },
+    {
+      "start_frame": 30,
+      "end_exclusive": 68,
+      "start": "00:01.25",
+      "subject": "车还在倒",
+      "anchor": "停车线和前轴",
+      "action": "从斜位倒进车位",
+      "voice": "车还在往车位里倒"
+    },
+    {
+      "start_frame": 68,
+      "end_exclusive": 135,
+      "start": "00:02.83",
+      "subject": "方向盘却要收起来了",
+      "anchor": "两端铰链",
+      "action": "下半轮圈向上折入",
+      "voice": "方向盘已经开始往仪表台里收了"
+    },
+    {
+      "start_frame": 135,
+      "end_exclusive": 220,
+      "start": "00:05.62",
+      "subject": "谁在转前轮？",
+      "anchor": "前轴和车位",
+      "action": "露出前轮转角和泊入轨迹",
+      "voice": "这时候要是还得修一把方向谁来转前轮？"
+    },
+    {
+      "start_frame": 220,
+      "end_exclusive": 336,
+      "start": "00:09.17",
+      "subject": "钛9 · 折叠智舱版",
+      "anchor": "主驾仪表台",
+      "action": "显示轮圈收纳完成的位置",
+      "voice": "这个动作出现在钛9折叠智舱版的离车泊入演示里"
+    },
+    {
+      "start_frame": 336,
+      "end_exclusive": 413,
+      "start": "00:14.00",
+      "subject": "方向盘怎样带动车轮？",
+      "anchor": "转向轴连接点",
+      "action": "整体联动预览",
+      "voice": "咱们先看常见的齿轮齿条式转向机构"
+    },
+    {
+      "start_frame": 413,
+      "end_exclusive": 534,
+      "start": "00:17.21",
+      "subject": "转向轴跟着一起转",
+      "anchor": "转向轴中心线",
+      "action": "轮缘左转，沿轴向下传递",
+      "voice": "你往左打方向方向盘下面有根转向轴跟着一起转"
+    },
+    {
+      "start_frame": 534,
+      "end_exclusive": 649,
+      "start": "00:22.25",
+      "subject": "把转动变成横移",
+      "anchor": "齿轮中心和齿条导槽",
+      "action": "近看齿轮和齿条同节距啮合",
+      "voice": "轴那头的小齿轮一转就带着一根长齿条横着走"
+    },
+    {
+      "start_frame": 649,
+      "end_exclusive": 828,
+      "start": "00:27.04",
+      "subject": "一边推，一边拉",
+      "anchor": "左右转向节",
+      "action": "横向位移带起两头摆臂",
+      "voice": "再看齿条两头左右各连着一根拉杆一边推，一边拉两个前轮就一起朝左偏了"
+    },
+    {
+      "start_frame": 828,
+      "end_exclusive": 936,
+      "start": "00:34.50",
+      "subject": "从前轮往回找",
+      "anchor": "车头朝上",
+      "action": "从车顶透视前轮与横拉杆",
+      "voice": "换到钛9折叠智舱版咱们倒过来从前轮往上找"
+    },
+    {
+      "start_frame": 936,
+      "end_exclusive": 995,
+      "start": "00:39.00",
+      "subject": "拉杆和转向机都在",
+      "anchor": "前轴",
+      "action": "亮起两根拉杆和中间转向机",
+      "voice": "拉杆还在转向机也在"
+    },
+    {
+      "start_frame": 995,
+      "end_exclusive": 1159,
+      "start": "00:41.46",
+      "subject": "少了贯通的转向轴",
+      "anchor": "转向机和方向盘",
+      "action": "对照贯通机械轴，再隐去中间段",
+      "voice": "可再往驾驶座这边找已经没有一根轴把转向机和方向盘直接连在一起了"
+    },
+    {
+      "start_frame": 1159,
+      "end_exclusive": 1249,
+      "start": "00:48.29",
+      "subject": "转多少，车轮怎么知道？",
+      "anchor": "方向盘中心",
+      "action": "人工驾驶时轮缘转动",
+      "voice": "那平时你打方向车轮怎么知道该转多少？"
+    },
+    {
+      "start_frame": 1249,
+      "end_exclusive": 1361,
+      "start": "00:52.04",
+      "subject": "传感器读出转向动作",
+      "anchor": "轮心角标",
+      "action": "沿信号路径点亮控制器",
+      "voice": "你转方向盘传感器把你往哪边转转了多少告诉控制器"
+    },
+    {
+      "start_frame": 1361,
+      "end_exclusive": 1522,
+      "start": "00:56.71",
+      "subject": "电机带动前轮转向",
+      "anchor": "齿条和两端转向节",
+      "action": "信号到执行电机，经拉杆转向",
+      "voice": "控制器算出前轮该偏多少再让转向机上的电机出力带着拉杆推动车轮"
+    },
+    {
+      "start_frame": 1522,
+      "end_exclusive": 1564,
+      "start": "01:03.42",
+      "subject": "线控转向",
+      "anchor": "信号与机械输出",
+      "action": "完整路径同屏",
+      "voice": "这就叫线控转向"
+    },
+    {
+      "start_frame": 1564,
+      "end_exclusive": 1681,
+      "start": "01:05.17",
+      "subject": "车尾入位，车头摆正",
+      "anchor": "同一停车位",
+      "action": "回到开场续接泊入姿态",
+      "voice": "现在再看刚才那个车位车尾进去了车头还得摆正"
+    },
+    {
+      "start_frame": 1681,
+      "end_exclusive": 1823,
+      "start": "01:10.04",
+      "subject": "泊车系统发指令",
+      "anchor": "前轴与车位中线",
+      "action": "沿信号点亮前轴，轮胎回正",
+      "voice": "离车泊入时泊车系统可以直接给转向系统发指令让前轮回正"
+    },
+    {
+      "start_frame": 1823,
+      "end_exclusive": 1968,
+      "start": "01:15.96",
+      "subject": "另一台电机负责收纳",
+      "anchor": "左右铰链",
+      "action": "点亮铰链，轮圈折起",
+      "voice": "与此同时，驾驶座这边另一台电机正带着隐藏式铰链把方向盘折起来"
+    },
+    {
+      "start_frame": 1968,
+      "end_exclusive": 2062,
+      "start": "01:22.00",
+      "subject": "收进仪表台",
+      "anchor": "中央标志和盖板",
+      "action": "沿座舱收纳口遮挡轮缘",
+      "voice": "收进仪表台整个收纳动作大约需要 10 秒"
+    },
+    {
+      "start_frame": 2062,
+      "end_exclusive": 2248,
+      "start": "01:25.92",
+      "subject": "泊入与收纳同步进行",
+      "anchor": "同一时间轴",
+      "action": "车身回正与下半轮圈翻转同步回放",
+      "voice": "所以你看一边忙着把车停正一边忙着给驾驶座腾地方这两个动作已经可以同时做了"
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+interface:
+  display_name: "视频剪辑复刻"
+  short_description: "逐镜拆解参考片的剪辑时间线，用自有素材还原切点、转场和音画节奏"

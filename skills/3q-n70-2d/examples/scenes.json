@@ -1,0 +1,37 @@
+{
+  "engine": "scenes",
+  "frames": 192,
+  "aspect": "9:16",
+  "subtitles": true,
+  "narration": false,
+  "bgm": false,
+  "section": "版式测试 · 假设算例",
+  "shots": [
+    {
+      "kind": "compare",
+      "frames": 96,
+      "title": "多出的容量",
+      "rows": [
+        [
+          "基础版",
+          52
+        ],
+        [
+          "升级版",
+          76
+        ]
+      ],
+      "unit": "kWh",
+      "subtitle": "多出来的二十四度电"
+    },
+    {
+      "kind": "years",
+      "frames": 96,
+      "title": "多久省回差价？",
+      "price": 30000,
+      "annual": 1280,
+      "note": "按假设的能源差价估算",
+      "subtitle": "得花二十三年多"
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "section": "036   /   组件测试",
+  "frames": 192,
+  "shots": [
+    {
+      "kind": "drag",
+      "title": "车速变化怎样影响风阻",
+      "v1": 60,
+      "v2": 120,
+      "unit": "km/h",
+      "beats": [
+        27,
+        68,
+        123
+      ],
+      "frames": 192,
+      "cues": [
+        {
+          "start": 0,
+          "end": 27,
+          "text": "假设没有自然风"
+        },
+        {
+          "start": 27,
+          "end": 68,
+          "text": "同一辆车从时速 60 公里"
+        },
+        {
+          "start": 68,
+          "end": 100,
+          "text": "提高到 120 公里"
+        },
+        {
+          "start": 100,
+          "end": 123,
+          "text": "速度翻了一倍"
+        },
+        {
+          "start": 123,
+          "end": 182,
+          "text": "空气阻力却变成了原来的 4 倍"
+        }
+      ],
+      "note": "原理示意 · 历史口播节选"
+    }
+  ],
+  "subtitles": true,
+  "narration": false,
+  "bgm": false
+}
