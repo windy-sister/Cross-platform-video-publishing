@@ -1,0 +1,227 @@
+【修复与增强说明】
+日期：2026-11-18 ~ 2026-11-19　适用：媒体工作台 2026.11.18.9 Windows-x64 便携整合版
+
+本次共 7 组改动，全部只影响「发表判定 / 控制台选项 / 登录与浏览器稳定性 / 浏览器提示页 / 看板渲染」，
+采集口径、账号校验、退出码含义、看板数据结构都没有变。
+
+────────────────────────────────────────
+一、发表与草稿被误判为失败（code=4）—— 真正原因是 HTTP 201
+────────────────────────────────────────
+1. 现象
+   控制台报「发表失败（code=4），停止该账号后续操作，避免错发」，
+   但视频号助手「视频管理」里作品其实已经发出（例：2026-11-18 20:04
+   袁哥有新知「智算集群跑分为什么要先统一试卷」，列表里可见）。
+   存草稿同样误报「未确认保存结果，请先检查草稿箱再重试」。
+
+2. 原因（2026-11-19 抓到实证）
+   视频号创建接口返回的是 HTTP 201 Created，不是 200：
+     POST https://channels.weixin.qq.com/micro/content/cgi-bin/mmfinderassistant-bin/post/post_draft
+     → HTTP 201，响应体 {"errCode":0,"errMsg":"","data":{...}}
+   而 publish-receipt.mjs 的 isCreationResponse() 第一行就是
+     if (response.status !== 200) return false;
+   于是「创建成功」的响应被直接丢掉，发完等不到回执 → 判定失败 → 退出码 4。
+   诊断文件：.tmp/draft-debug-<时间戳>.json（记录了 URL、状态码、errCode、data keys）。
+
+3. 改动
+   publish-receipt.mjs
+     - isCreationResponse: status 判断从 ===200 改为 200-299；
+       其余条件（POST、origin 必须是渠道域名、路径匹配创建接口）不变。
+   publish-video.mjs
+     - 草稿分支同样按 2xx + errCode===0 判定，URL 放宽到
+       /(post_draft|draft|save|create)/i。
+     - 未确认时把发表期间所有 POST /mmfinderassistant-bin/* 的
+       URL、状态码、errCode、data keys 写入 .tmp/draft-debug-<时间戳>.json，
+       并截图 955-draft-unconfirmed.png，日志里直接打印。
+     - 成功时回执写 confirmed:true、method、time；RESULT 行新增 method 字段。
+
+4. 验证
+   - node --check 两个文件通过。
+   - 单测直测 isCreationResponse：200/201/204 → true，302/404 → false；
+     acceptedBody({"errCode":0}) → true。
+   - 真机：2026-11-19 14:49 草稿模式跑通，「草稿保存成功」→ 退出码 0。
+
+────────────────────────────────────────
+二、发表的第二道保险：列表核对兜底
+────────────────────────────────────────
+1. online-check.mjs 新增 findCopyAny(readPage, text, {pages})
+   只在最新几页按发布文案找作品，出现即视为已提交；
+   不校验 status（定时中 / 审核中的作品 status 不是 1）。
+   原有 findPublished 一行未改，去重逻辑照旧。
+
+2. publish-video.mjs 发表后判定改成两级：
+   - 第一级：等创建接口回执 20 × 1.5s = 30s；
+   - 第二级：仍无回执时按作品列表核对，每 5s 一次、最多 12 次
+     （直接发表查第 1 页，定时发表查前 3 页）。
+     发表前已确认列表里没有这条文案，发表后出现 = 本次发表成功，
+     退出码 0，回执写 confirmed:true、method: post_list。
+   - 两级都失败才报「未确认发表回执」，并把抓到的接口清单写入
+     .tmp/receipt-debug-<时间戳>.json。
+
+3. 新增单测 tests/online-check.test.mjs（6 组）：
+   文案空白差异命中、未出现返回 null、只查 1 页 vs 查前 3 页、
+   status≠1 视为已提交、findPublished 回归、
+   fetchPostPage 在页面内序列化执行不依赖模块作用域。
+   运行：runtime\node\node.exe tests\online-check.test.mjs
+        → ALL ONLINE-CHECK TESTS PASSED
+
+────────────────────────────────────────
+三、新增选项「第二条及以后定时发布」+ 与「仅存草稿」互斥
+────────────────────────────────────────
+1. 为什么加
+   原规则写死在引擎里：每个账号第一条直接发、第二条及以后定时发，勾「仅存草稿」时
+   全部存草稿。但「仅存草稿」一旦勾上，该账号所有条都不发表，
+   「第二条定时」在这个模式下没有任何意义，两个开关会互相矛盾。
+
+2. 现在的行为（控制台）
+   - 新增复选框「第二条及以后定时发布」，默认勾选（保持原有行为）。
+   - 勾选「仅存草稿」时：该复选框自动取消并置灰不可点。
+   - 取消「仅存草稿」时：复选框恢复可用并自动勾回。
+   - 再手动勾回复选框时：自动取消「仅存草稿」，任何时刻两者不可能同时为真。
+   - 取消「第二条及以后定时发布」= 全部直接发表。
+
+3. 参数与引擎
+   gui.ps1 新增 Build-RunArgs() 统一拼参数：
+     - 勾仅存草稿            → -Mode draft
+     - 取消「第二条及以后」    → -AllPublish
+     - 默认（不传）           → 第一条直接发、其余定时
+   auto-publish.ps1 新增 -AllPublish 开关，并加了一道硬校验：
+     -Mode draft 与 -AllPublish 同时出现 → 直接 exit 1，
+     输出「「仅存草稿」与「全部直接发表」不能同时使用：草稿模式不会发表视频。」
+   启动日志会打印本次策略：
+     发布策略：第一条直接发表，第二条及以后定时发表
+     仅存草稿（全部存草稿，不发表）
+     全部直接发表（不使用定时）
+   计划预览同步显示「直接发表 / 定时发表 / 保存草稿」，汇总 mode 为 publish-all。
+
+4. 验证
+   - gui.ps1 -SelfTest：默认 / 勾草稿 / 取消草稿 / 取消定时 / 恢复默认
+     五种状态断言全部通过，三种参数串正确（-Mode draft、-AllPublish、默认）。
+   - DryRun 四组（批次「11月18日热点视频｜十账号20条」）：
+     默认 → [1] 直接发表 / [2] 定时发表；
+     -AllPublish → 全部直接发表（mode: publish-all）；
+     -Mode draft → 全部保存草稿；
+     两者同用 → exit 1 + 中文错误提示。
+
+────────────────────────────────────────
+四、稳定性修复（真机跑批暴露的问题）
+────────────────────────────────────────
+1. 退出登录未确认导致后续账号串号
+   旧 logout-flow.mjs 只认「确定/退出登录/确认」三个按钮文字，页面一变就点不到，
+   退出码 3 又被忽略，结果页面仍停在上一个账号，下一个账号报
+   「未找到唯一可选的目标账号」并在 MISMATCH 下连锁失败。
+   现在：默认不再走界面「退出登录」，直接清本站点登录态
+   （CDP：Cookie + Storage 全清，再打开登录页），1~2 秒完成、结果确定。
+   理由是 profile 每次新建、跑完即删，界面退出唯一多做的只是让平台服务端会话
+   失效一下，却要点「头像→退出登录→确认」，菜单偶发不弹时每次白等 20~50 秒。
+   需要真实走界面退出（例如 -KeepBrowser 手工调试）时设 SPH_UI_LOGOUT=1，
+   引擎在 -KeepBrowser 下会自动设上该变量。
+   引擎侧仍保留 Reset-BrowserSession：退出码≠0 时记 WARN 并重启浏览器会话。
+
+2. 登录偶发超时
+   auto-publish.ps1 新增 Login-AccountWithRetry()：首次登录失败先重试一次
+   （换新 profile 重开浏览器），仍失败才跳过该账号。
+   真机实测：此前 60 秒超时的账号，第二次重跑即恢复正常。
+
+3. 相对路径导致的看板重建失败
+   启动时把 -Workspace、-LogFile 规范成绝对路径，
+   避免「Cannot find module …\workspace\workspace\视频号复盘\build-data.mjs」。
+
+4. 封面弹窗偶发点不中
+   publish-video.mjs 新增 openCoverEditor()：最多重试 3 次打开封面编辑弹窗，
+   每次轮询 6 × 1.2s 判定状态，失败截图 905-*-failed.png 便于排查。
+
+5. Edge 首次同步提示挡住页面
+   新 profile 第一次启动时，Edge 会弹「我们现在正在你的所有设备上同步你的浏览数据」，
+   它盖住登录页，导致「微信快捷登录」点不到、被当成登录超时。
+   现在两层处理：
+   ① 启动参数加 --disable-sync 与
+      --disable-features=msSyncPromo,EdgeSyncPromo,SigninPromo,msImplicitSignin,msFeedback，
+      正常情况下不再出现；
+   ② 万一还出现，permission-watch.mjs 每 600 毫秒检查 /json/list，
+      发现 edge://sync-confirmation-dialog（以及 welcome / first-run / whats-new）
+      就直接关闭该标签页，日志写「已被关闭的 Edge 提示页」。
+
+6. 浏览器「是否离开网站?」弹窗
+   beforeunload 确认框不在页面 DOM 里，旧逻辑点不到，会让退出登录/跳转卡住。
+   现在 logout-flow.mjs 与 publish-video.mjs 都监听 CDP 的
+   Page.javascriptDialogOpening 并自动接受（日志「浏览器弹窗:」「dialog:」）。
+   真机验证：在 channels.weixin.qq.com 页面上挂 beforeunload 后跳转，
+   捕获到 beforeunload 弹窗并自动接受，导航正常完成、退出码 0。
+
+7. 登录等待改为分阶段（45 秒总预算 + 三条提前判失败）
+   原来是固定 60 秒盲等。现在：
+   已过 15 秒仍没出现「微信快捷登录」入口 → 直接重启浏览器重试；
+   已请求授权但过了 12 秒仍未确认 → 提示手动点「允许」，再给 20 秒；
+   已授权但 20 秒内平台不返回身份 → 重启浏览器重试；
+   正常情况约 9 秒通过，并且每 8 秒打印「登录等待中 N 秒（状态）」。
+   三条阈值都按「时间」判定，不看循环次数，避免机器慢时提示永远不出现。
+
+8. 自动点「允许」时保护你的鼠标
+   点击前记录光标位置，移到按钮后等 90 毫秒复读一次：
+   若你正在移动鼠标（位移超过 4 像素）就还原光标、这一轮不点
+   （日志「光标正在移动，本轮不点击」），0.7 秒后重试；点完 120 毫秒内还原光标。
+
+9. 关闭浏览器可能卡住十几秒甚至挂死
+   旧逻辑用 WMI（Get-CimInstance Win32_Process）找 msedge 进程，个别机器上
+   该查询会长时间不返回，收尾阶段看起来像「卡在关闭视频号助手调试窗口」。
+   现在 auto-publish.ps1 与 gui.ps1 都不再用 WMI：
+   读取 .browser\*\DevToolsActivePort 得到调试端口 → netstat 找 LISTENING 行的 PID
+   → taskkill；taskkill 也加了 4 秒超时，超时改用 Stop-Process 强制结束。
+   真机实测：采集完到退出码 0 全程约 11 秒，端口无残留。
+
+────────────────────────────────────────
+五、数据看板空白修复
+────────────────────────────────────────
+1. 现象：总览页「本地规则诊断」「最近发布作品」两块空白，
+   顶部导航、搜索框、筛选按钮点了没反应。
+2. 原因：workspace\可视化看板\app.js 第 682 行
+     kpiHtml('点赞合计', fmt(d.likes), `单条最高 ${fmt(d.bestLikes.likes)}`)
+   抖音样本为空时 maxBy() 返回 null，读 .likes 抛
+     TypeError: Cannot read properties of null (reading 'likes')
+   renderAll() 在此中断，后面的卡片、表格、页脚时间、bindEvents 全没执行。
+3. 改动：app.js:682 → `单条最高 ${fmt(d.bestLikes?.likes || 0)}`，
+   并重新生成 workspace\可视化看板\媒体工作台-单文件版.html。
+4. 验证：8791 服务与单文件版均用 Edge 无头实测，无控制台报错，
+   五个页面内容齐全，总览表与视频号表各 194 行，页脚同步时间正常。
+5. 说明：
+   - 抖音公开作品页恒为 0 条：本整合包只采视频号，没有抖音数据源，属正常。
+   - 若打开看板看到旧数据，检查 8791 端口是否被别的旧版服务占用
+     （portable-settings.ps1 会校验响应头 X-Media-Workspace，不匹配则回落单文件版）。
+
+────────────────────────────────────────
+六、浏览器「是否离开网站?」弹窗导致退出登录失败
+────────────────────────────────────────
+1. 现象
+   发表页（/platform/post/create）里留了未保存内容时，脚本一离开页面，Edge 就弹出
+   浏览器级确认框「是否离开网站? 你所做的更改可能未保存。［离开］［取消］」。
+   这个框不属于网页，DOM 里查不到，点不到；脚本于是卡在离页动作上，
+   日志记「退出登录未确认（logout-flow 退出码 3）」，个别情况下还会连带下一账号登录异常。
+   2026-11-19 的 4 次运行都有这条记录（草稿测试与保留浏览器的那几次）。
+
+2. 改动
+   tools\sph\logout-flow.mjs、publish-video.mjs 各加一个 CDP 监听：
+     Page.javascriptDialogOpening → Page.handleJavaScriptDialog { accept: true }
+   即：任何浏览器级确认框一出现就自动点「离开/确定」，不再依赖 DOM。
+
+3. 验证
+   用无头 Edge 造了一个带 beforeunload 保护的页面（制造用户激活后导航离开）：
+   捕获到 beforeunload 弹窗并自动接受，导航正常完成，脚本退出码 0。
+   随后整条真机流程复跑无异常。
+
+────────────────────────────────────────
+七、已知限制（未改，供参考）
+────────────────────────────────────────
+1. 定时发表的时间用平台默认值，脚本不能指定（实测默认 22:00），
+   因此「定时」只保证「进定时队列」，具体时刻由平台决定。
+2. 「第一条」由批次目录内的目录名排序（Sort-Object Name）决定，与内容质量无关。
+3. 首条若被去重跳过，第二条仍按键位走定时；首条失败会中断该账号后续视频。
+4. 「仅存草稿」是账号级全局开关，勾上后该账号所有视频都存草稿。
+
+────────────────────────────────────────
+八、回滚
+────────────────────────────────────────
+改前文件备份在 .tmp\backup-发表回执修复-20261118\（含 online-check.mjs、
+publish-video.mjs 与 9 个旧回执 json）。覆盖回去即回到原始逻辑。
+若需回滚看板，把 app.js:682 改回 `fmt(d.bestLikes.likes)` 后运行
+  workspace\可视化看板\build-single.mjs
+即重新生成单文件版。

@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="aurora">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="媒体工作台：视频号多账号数据复盘，本机采集、Bento Grid 可视化与深度诊断">
+  <title>媒体工作台 · 视频号多账号复盘</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <!-- 顶部悬浮岛式工作台 -->
+  <div class="dock-wrapper">
+    <header class="floating-dock">
+      <div class="dock-brand" data-nav="overview" role="button" tabindex="0">
+        <div class="brand-icon"><span></span><span></span><span></span></div>
+        <div class="brand-meta">
+          <strong>媒体工作台 <span class="live-pill">本机就绪</span></strong>
+          <span>视频号 · 抖音 内容复盘</span>
+        </div>
+      </div>
+
+      <nav class="segmented-nav" aria-label="主功能视图">
+        <button class="nav-pill active" data-nav="overview" type="button">
+          <svg viewBox="0 0 24 24"><path d="M4 13h6V4H4v9Zm0 7h6v-4H4v4Zm10 0h6v-9h-6v9Zm0-16v4h6V4h-6Z"/></svg>
+          数据总览
+        </button>
+        <button class="nav-pill" data-nav="sph" type="button">
+          <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4V5Zm2 2v10h12V7H6Zm2 2h8v2H8V9Zm0 4h5v2H8v-2Z"/></svg>
+          视频号作品
+        </button>
+        <button class="nav-pill" data-nav="accounts" type="button">
+          <svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-8 9v-2c0-2.7 3.6-4.5 8-4.5s8 1.8 8 4.5v2H4Z"/></svg>
+          账号中心
+        </button>
+        <button class="nav-pill" data-nav="experiment" type="button">
+          <svg viewBox="0 0 24 24"><path d="M9 3h6v2h-1v4.6l5.4 8.9A2 2 0 0 1 17.7 21H6.3a2 2 0 0 1-1.7-2.5L10 9.6V5H9V3Zm3 8.2L8.4 17h7.2L12 11.2Z"/></svg>
+          实验达标
+        </button>
+        <button class="nav-pill" data-nav="douyin" type="button">
+          <svg viewBox="0 0 24 24"><path d="M14 3h3a5 5 0 0 0 4 4v3a8 8 0 0 1-4-1v6a6 6 0 1 1-6-6c.34 0 .67.03 1 .08V12a3 3 0 1 0 2 2.83V3Z"/></svg>
+          抖音公开作品
+        </button>
+        <button class="nav-pill" data-nav="about" type="button">
+          <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15h-2v-6h2v6Zm0-8h-2V7h2v2Z"/></svg>
+          采集说明
+        </button>
+      </nav>
+
+      <div class="dock-tools">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="search-input" id="global-search" type="search" placeholder="搜索作品或作者..." aria-label="搜索作品或作者">
+          <span class="search-kbd">/</span>
+        </div>
+
+        <select id="account-select" class="account-select" aria-label="选择视频号账号"></select>
+        <span id="search-result" class="search-result" hidden></span>
+
+        <div class="theme-pills" role="group" aria-label="切换皮肤">
+          <button class="theme-dot active" data-theme-btn="aurora" title="极光紫" style="--dot:linear-gradient(135deg,#7c6cff,#2ee6d6)"></button>
+          <button class="theme-dot" data-theme-btn="ocean" title="深海蓝" style="--dot:linear-gradient(135deg,#2b95ff,#22e3c3)"></button>
+          <button class="theme-dot" data-theme-btn="obsidian" title="曜石金" style="--dot:linear-gradient(135deg,#ffae42,#ff6b8b)"></button>
+        </div>
+
+        <button class="btn primary" id="btn-export" type="button">导出 CSV</button>
+      </div>
+    </header>
+  </div>
+
+  <!-- 主工作区 -->
+  <main class="workspace">
+    <div class="view-header">
+      <div>
+        <div class="view-eyebrow" id="view-eyebrow">CONTENT COMMAND CENTER</div>
+        <h1 class="view-title" id="view-title">数据总览</h1>
+      </div>
+      <div class="view-subtitle">
+        <span id="sync-badge">采集于 --</span>
+        <button class="btn sm" id="btn-refresh" type="button">刷新数据</button>
+      </div>
+    </div>
+
+    <!-- 视图 1：数据总览 -->
+    <section id="view-overview" class="view-section active">
+      <div class="bento-grid-2" id="platform-heroes"></div>
+      <div class="bento-grid-4" id="overview-kpis"></div>
+
+      <div class="bento-grid-2">
+        <article class="bento-card">
+          <div class="card-head">
+            <h2>视频号 · 账号播放对比 / 作品排行</h2>
+            <span class="card-hint">全部账号时点击柱条切换账号 · 单账号时点击柱条诊断</span>
+          </div>
+          <div class="canvas-box"><canvas id="chart-sph-play"></canvas></div>
+        </article>
+
+        <article class="bento-card">
+          <div class="card-head">
+            <h2>视频号 · 完播率 vs 快划率</h2>
+            <span class="card-hint">点击曲线节点查看诊断</span>
+          </div>
+          <div class="canvas-box"><canvas id="chart-sph-quality"></canvas></div>
+          <div class="chart-legend" id="legend-quality-1"></div>
+        </article>
+      </div>
+
+      <div class="bento-asym">
+        <article class="bento-card">
+          <div class="card-head">
+            <h2>本地规则诊断</h2>
+            <span class="card-hint">自动识别高光与流失点 · 点击卡片定位</span>
+          </div>
+          <div class="diag-grid" id="insight-cards"></div>
+        </article>
+
+        <article class="bento-card">
+          <div class="card-head">
+            <h2>视频号 · 互动结构分布</h2>
+            <span class="card-hint">全量作品累计</span>
+          </div>
+          <div class="donut-layout">
+            <div class="canvas-box donut-box"><canvas id="chart-sph-donut"></canvas></div>
+            <ul class="donut-list" id="donut-legend"></ul>
+          </div>
+        </article>
+      </div>
+
+      <article class="bento-card">
+        <div class="card-head">
+          <h2>最近发布作品</h2>
+          <button class="btn sm" data-nav="sph" type="button">进入视频号专页 →</button>
+        </div>
+        <div class="table-scroll">
+          <table class="modern-table" id="tbl-overview"></table>
+        </div>
+      </article>
+    </section>
+
+    <!-- 视图 2：视频号作品 -->
+    <section id="view-sph" class="view-section">
+      <div class="bento-grid-5" id="sph-kpis"></div>
+
+      <div class="bento-grid-2">
+        <article class="bento-card">
+          <div class="card-head">
+            <h2>播放量排行</h2>
+            <span class="card-hint">点击柱条打开深度诊断</span>
+          </div>
+          <div class="canvas-box"><canvas id="chart-sph-rank"></canvas></div>
+        </article>
+
+        <article class="bento-card">
+          <div class="card-head">
+            <h2>完播率与快划率对比</h2>
+            <span class="card-hint">时间序列质量走势</span>
+          </div>
+          <div class="canvas-box"><canvas id="chart-sph-quality-2"></canvas></div>
+          <div class="chart-legend" id="legend-quality-2"></div>
+        </article>
+      </div>
+
+      <article class="bento-card">
+        <div class="table-toolbar">
+          <div class="card-head" style="margin:0">
+            <h2>视频号作品全量明细</h2>
+            <span class="card-hint" id="sph-count-hint">共 5 条</span>
+          </div>
+          <div class="filter-pills" id="sph-filters">
+            <button class="filter-chip active" data-filter="all" type="button">全部作品</button>
+            <button class="filter-chip" data-filter="high-play" type="button">高播放 (&gt;500)</button>
+            <button class="filter-chip" data-filter="high-comp" type="button">高完播 (&gt;10%)</button>
+            <button class="filter-chip" data-filter="high-flip" type="button">高快划预警 (&gt;60%)</button>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="modern-table" id="tbl-sph"></table>
+        </div>
+      </article>
+    </section>
+
+    <!-- 视图 3：账号中心 -->
+    <section id="view-accounts" class="view-section">
+      <div class="account-toolbar">
+        <span class="card-hint">「移除」只从看板隐藏、可恢复；「删除本地数据」会清除 .data/sph 下该账号的采集数据（不可恢复）</span>
+        <button class="btn sm" id="restore-accounts" type="button">恢复被隐藏账号</button>
+      </div>
+      <div class="bento-grid-2" id="account-cards"></div>
+
+      <article class="bento-card">
+        <div class="card-head">
+          <h2>采集日快照</h2>
+          <span class="card-hint">每个账号每天一条，日积月累形成趋势</span>
+        </div>
+        <div class="table-scroll">
+          <table class="modern-table static" id="tbl-days"></table>
+        </div>
+      </article>
+    </section>
+
+    <!-- 视图：账号实验达标（单条互动 = 喜欢 + 评论 + 转发 + 推荐/收藏） -->
+    <section id="view-experiment" class="view-section">
+      <article class="bento-card">
+        <div class="card-head"><h2>达标概况</h2><span class="card-hint" id="exp-hint"></span></div>
+        <div class="ph-stats" id="exp-kpis"></div>
+      </article>
+      <article class="bento-card">
+        <div class="card-head"><h2>账号 × 发布日期</h2><span class="card-hint">格子里是「当天发布条数 / 其中达标条数」，最近 7 个发布日</span></div>
+        <div class="table-scroll"><table class="modern-table static" id="tbl-exp-matrix"></table></div>
+      </article>
+      <article class="bento-card">
+        <div class="card-head"><h2>账号达标排行</h2><span class="card-hint">按达标条数、最高单条互动排序</span></div>
+        <div class="table-scroll"><table class="modern-table static" id="tbl-exp-accounts"></table></div>
+      </article>
+      <article class="bento-card">
+        <div class="card-head"><h2>近 7 天发布作品</h2><span class="card-hint">“较上次采集”= 最近两次采集之间的互动增量</span></div>
+        <div class="table-scroll"><table class="modern-table static" id="tbl-exp-works"></table></div>
+      </article>
+    </section>
+
+    <!-- 视图 4：抖音公开作品 -->
+    <section id="view-douyin" class="view-section">
+      <div class="bento-grid-5" id="douyin-kpis"></div>
+
+      <article class="bento-card">
+        <div class="card-head">
+          <h2>公开推荐流 · 点赞 Top 5</h2>
+          <span class="card-hint">点击柱条查看该样本互动详情</span>
+        </div>
+        <div class="canvas-box"><canvas id="chart-douyin"></canvas></div>
+      </article>
+
+      <article class="bento-card">
+        <div class="table-toolbar">
+          <div class="card-head" style="margin:0">
+            <h2>抖音公开作品明细</h2>
+            <span class="card-hint" id="douyin-count-hint">共 10 条样本</span>
+          </div>
+          <div class="filter-pills" id="douyin-filters">
+            <button class="filter-chip active" data-dfilter="all" type="button">全部样本</button>
+            <button class="filter-chip" data-dfilter="mega" type="button">5万赞以上爆款</button>
+            <button class="filter-chip" data-dfilter="long" type="button">长视频 (&gt;5分钟)</button>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="modern-table" id="tbl-douyin"></table>
+        </div>
+      </article>
+
+      <div class="callout-note">
+        数据口径说明：抖音未登录公开页面仅返回点赞、评论、收藏与分享数据，<b>不公开播放量</b>；如需查看播放量需在抖音创作者中心登录后采集。当前列表为 10 条公开推荐流样本。
+      </div>
+    </section>
+
+    <!-- 视图 4：采集说明 -->
+    <section id="view-about" class="view-section">
+      <div class="bento-grid-2">
+        <article class="bento-card">
+          <div class="card-head">
+            <h2>本机采集链路：扩展 + 本地服务</h2>
+            <span class="card-hint">全流程本机运行</span>
+          </div>
+          <ol class="pipeline-steps">
+            <li><b>浏览器扩展拦截</b><span>在已登录的视频号助手页面里，扩展截获 <code>post_list</code> / <code>auth_data</code> 接口响应。</span></li>
+            <li><b>按账号 / 日期落盘</b><span>接收服务把作品数据写到 <code>.data/sph/&lt;账号&gt;/&lt;日期&gt;</code>，多页数据按作品 ID 合并。</span></li>
+            <li><b>发布后自动采集</b><span>发布 skill 也会在发表完成后顺带读取当前账号数据，形成每日快照。</span></li>
+            <li><b>合并生成看板</b><span><code>build-data.mjs</code> 统一多来源数据，本页用原生 Canvas 2D 渲染，自动重建单文件版。</span></li>
+          </ol>
+        </article>
+
+        <article class="bento-card">
+          <div class="card-head">
+            <h2>数据边界与安全声明</h2>
+            <span class="card-hint">透明可复核</span>
+          </div>
+          <div class="diag-grid" style="grid-template-columns: 1fr;">
+            <div class="diag-item">
+              <div class="diag-top"><span class="diag-tag star">真实后台数据</span></div>
+              <div class="diag-body">视频号数据来源于<b>本人账号</b>登录后的真实后台接口返回，当前已接入多账号，可按账号切换查看。</div>
+            </div>
+            <div class="diag-item">
+              <div class="diag-top"><span class="diag-tag time">公开流对照样本</span></div>
+              <div class="diag-body">抖音数据来自未登录公开推荐流，<b>不含播放量</b>，仅用于观察公开互动热度分布。</div>
+            </div>
+            <div class="diag-item">
+              <div class="diag-top"><span class="diag-tag info">离线隐私保护</span></div>
+              <div class="diag-body">本页面纯本地运行，不向任何外部服务器上传数据，也不包含任何账号密码或 Cookie 凭证。</div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <article class="bento-card">
+        <div class="card-head">
+          <h2>本地工程文件清单</h2>
+          <span class="card-hint">同目录下可随时核对</span>
+        </div>
+        <div class="table-scroll">
+          <table class="modern-table static" id="tbl-files"></table>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <footer class="footer-bar">
+    <span>媒体工作台 · 本地采集（浏览器扩展 + 本地服务）· 纯静态零依赖运行</span>
+    <span id="footer-stamp"></span>
+  </footer>
+
+  <!-- 图表悬停动态 Tooltip -->
+  <div class="chart-tooltip" id="chart-tooltip"></div>
+
+  <!-- 右侧滑出式作品深度诊断抽屉 -->
+  <div class="drawer-backdrop" id="drawer-backdrop"></div>
+  <aside class="inspector-drawer" id="inspector-drawer" aria-label="作品深度诊断面板" aria-hidden="true">
+    <div class="drawer-header">
+      <div class="drawer-nav">
+        <button class="btn sm" id="drawer-prev" type="button" title="上一条">← 上一条</button>
+        <button class="btn sm" id="drawer-next" type="button" title="下一条">下一条 →</button>
+      </div>
+      <button class="btn sm" id="drawer-close" type="button">关闭 (ESC)</button>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+    <div class="drawer-footer">
+      <button class="btn sm" id="drawer-copy" type="button">复制复盘摘要</button>
+      <div id="drawer-ext-action"></div>
+    </div>
+  </aside>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  
+  <script src="./data.js"></script>
+  <!-- 如另行部署了本机账号管理接收服务，可在此设置其地址。 -->
+  <script>window.MEDIA_RECEIVER_ORIGIN = '';</script>
+  <script src="./app.js"></script>
+</body>
+</html>
+

@@ -1,0 +1,131 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {chromium} from 'playwright-core';
+
+test('单页发布 · 账号范围、立即、定时、草稿和精简提示（模拟请求）', async t=>{
+  const browser=await chromium.launch({channel:'chrome',headless:true});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:375,height:780}});
+  page.setDefaultTimeout(4000);
+  const panel=path.resolve(import.meta.dirname,'../../.panel');
+  const calls=[],errors=[],logins=[];
+  const entry={
+    id:'待发布/视频',title:'测试标题',directory:'视频',state:'待发布',ready:true,missing:[],
+    videos:[{name:'测试.mp4',size:3000}],cover34:{name:'竖.png',width:90,height:120,sha256:'abc',url:'/test.png'},
+    parsedCopy:{body:'测试正文'},suggestedWechat:'指定视频号',
+    accounts:[{name:'抖音 @demoA',status:'未提交'},{name:'抖音 示例乙',status:'不发布'},{name:'微信视频号',status:'未提交'}]
+  };
+  let run;
+  page.on('pageerror',err=>errors.push(err.message));
+  await page.route('**/*',route=>{
+    const req=route.request(),url=new URL(req.url());
+    const json=data=>route.fulfill({json:data});
+    switch(url.pathname){
+      case '/api/pool':return json({entries:[entry],wechatSwitch:true,publishPageLogin:true,requiredCovers:['34'],counts:{待发布:1,发布中:0,已经发布:0},issues:[]});
+      case '/api/workbench/switch-account':
+        logins.push([url.pathname,req.postDataJSON()]);
+        run={id:'switch-'+logins.length,status:'completed',action:'wechat-switch',account:req.postDataJSON().account};
+        return json({id:run.id,status:'running'});
+      case '/api/workbench/status':return json({installed:true,accounts:['其他号','指定视频号'],douyin:{ready:true,accounts:[
+        {label:'抖音 @demoA',key:'demoA'},{label:'抖音 示例乙',key:'demoB'}]},activeRun:run});
+      case '/api/workbench/login':
+      case '/api/douyin/login':
+        logins.push([url.pathname,req.postDataJSON()]);
+        return json({ok:true,id:'test-login'});
+      case '/api/douyin/publish':
+      case '/api/workbench/publish': {
+        calls.push({url:url.pathname,...req.postDataJSON()});
+        run={id:String(calls.length),entryId:entry.id,status:'failed',
+          action:url.pathname.includes('douyin')?'douyin-publish':'publish',
+          logTail:'[ERROR] 视频上传超时 [private trace] RESULT_JSON: {}'};
+        return json({id:run.id});
+      }
+      case '/':return route.fulfill({path:path.join(panel,'index.html')});
+      case '/panel.js':
+      case '/panel.css':return route.fulfill({path:path.join(panel,url.pathname.slice(1))});
+      default:return route.fulfill({status:404});
+    }
+  });
+  await page.goto('http://127.0.0.1:38180/#overview');
+  await page.locator('#login-open').click();
+  await page.locator('#login-options').getByText('视频号助手').click();
+  await page.locator('#login-notice').filter({hasText:'登录视频号助手'}).waitFor();
+  assert.equal(await page.locator('#login-options').isVisible(),false);
+  await page.locator('#login-open').click();
+  await page.locator('#login-options').getByText('抖音 示例乙').click();
+  await page.locator('#login-notice').filter({hasText:'抖音 示例乙'}).waitFor();
+  await page.locator('#login-notice button').click();
+  assert.deepEqual(logins,[['/api/workbench/login',{}],['/api/douyin/login',{accountKey:'demoB'}]]);
+  assert.equal(calls.length,0);
+  await page.locator('.row-actions .primary').click();
+  const account=page.getByLabel('发布账号',{exact:false});
+  const mode=page.locator('.publish-panel select').nth(1);
+  const submit=page.locator('.publish-actions .primary');
+  await mode.waitFor();
+  const login = page.locator('.publish-panel').getByText('登录发布页',{exact:true});
+  await login.click();
+  await page.locator('#publish-result').filter({hasText:'抖音 @demoA'}).waitFor();
+  assert.deepEqual(logins[2],['/api/douyin/login',{accountKey:'demoA'}]);
+  const platforms = page.locator('.publish-panel .platforms');
+  assert.equal(await platforms.locator('[aria-pressed=true]').innerText(),'抖音');
+  assert.deepEqual(await account.locator('option').allTextContents(),['抖音 @demoA']);
+  assert.equal(await mode.inputValue(),'publish');
+  assert.equal(await submit.innerText(),'立即发布');
+  assert.equal(await page.locator('.declaration input').isChecked(),true);
+  page.once('dialog',dlg=>dlg.dismiss());
+  await submit.click();
+  assert.equal(calls.length,0);
+  async function confirm(){
+    const complete=page.waitForResponse(res=>res.url().endsWith('/api/workbench/status'));
+    page.once('dialog',dlg=>dlg.accept());
+    await submit.click();
+    await complete;
+    await page.locator('#publish-result').filter({hasText:'视频上传未完成'}).waitFor();
+  }
+  await confirm();
+  assert.deepEqual(calls[0].coverHashes,{'34':'abc'});
+  assert.equal(calls[0].strictAiDeclaration,true);
+  assert.equal(calls[0].accountKey,'demoA');
+  assert.equal(calls[0].schedule,'');
+  assert.doesNotMatch(await page.locator('body').innerText(),/private trace|RESULT_JSON|ERROR|任务日志/);
+  await platforms.getByText('视频号').click();
+  assert.deepEqual(await account.locator('option').allTextContents(),['视频号 · 指定视频号']);
+  assert.equal(await page.locator('#publish-result').innerText(),'');
+  await login.click();
+  await page.locator('#publish-result').filter({hasText:'指定视频号'}).waitFor();
+  assert.deepEqual(logins[3],['/api/workbench/login',{}]);
+  assert.equal(calls.length,1);
+  assert.equal(await page.locator('.declaration').isVisible(),false);
+  await mode.selectOption('schedule');
+  await page.locator('input[type=datetime-local]').fill('2027-03-02T14:00');
+  await confirm();
+  assert.equal(calls[1].account,'指定视频号');
+  assert.equal(calls[1].schedule,'2027-03-02 14:00');
+  await mode.selectOption('draft');
+  await confirm();
+  assert.equal(calls[2].mode,'draft');
+  assert.equal(calls[2].schedule,'');
+  await platforms.getByText('抖音').click();
+  assert.equal(await account.inputValue(),'demoA');
+  assert.equal(await mode.inputValue(),'publish');
+  assert.equal(await mode.locator('option').count(),2);
+  assert.equal(await page.locator('input[type=datetime-local]').inputValue(),'');
+  await page.locator('#close').click();
+  await page.locator('#platforms [data-platform=wechat]').click();
+  await page.locator('.row-actions .primary').click();
+  assert.equal(await platforms.locator('[aria-pressed=true]').innerText(),'视频号');
+  assert.equal(await account.inputValue(),'指定视频号');
+  assert.equal(await mode.locator('option').count(),3);
+  await page.locator('.publish-panel').getByText('切换账号',{exact:true}).click();
+  await page.locator('#publish-result').filter({hasText:'已核对视频号「指定视频号」'}).waitFor();
+  assert.deepEqual(logins.at(-1),['/api/workbench/switch-account',{account:'指定视频号'}]);
+  await page.locator('#close').click();
+  await page.locator('#login-open').click();
+  await page.getByText('切换视频号',{exact:true}).click();
+  await page.locator('#login-options').getByText('其他号',{exact:true}).click();
+  await page.locator('#wb-banner').filter({hasText:'已核对视频号「其他号」'}).waitFor();
+  assert.deepEqual(logins.at(-1),['/api/workbench/switch-account',{account:'其他号'}]);
+  assert.equal(calls.length,3);
+  assert.deepEqual(errors,[]);
+});

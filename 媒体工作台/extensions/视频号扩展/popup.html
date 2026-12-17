@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>媒体工作台数据连接器</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <span class="logo"><i></i><i></i><i></i></span>
+    <div>
+      <b>媒体工作台数据连接器</b>
+      <small>自用 · 仅本机</small>
+    </div>
+  </header>
+
+  <section class="status" id="status">
+    <div class="row"><span>接收服务</span><b id="svc">检测中…</b></div>
+    <div class="row"><span>当前账号</span><b id="account">未识别</b></div>
+    <div class="row"><span>最近采集</span><b id="last">—</b></div>
+    <div class="row"><span>作品/结果</span><b id="result">—</b></div>
+  </section>
+
+  <label class="switch">
+    <input type="checkbox" id="auto">
+    <span>每 60 分钟自动同步（保持 Edge 与接收服务运行）</span>
+  </label>
+
+  <div class="actions">
+    <button id="collect" class="primary">采集当前页</button>
+    <button id="open">打开视频号助手</button>
+  </div>
+  <div class="actions">
+    <button id="board">打开数据看板</button>
+  </div>
+
+  <p class="hint">
+    在已登录的视频号助手页面打开「作品管理」，数据会自动采集并发送到本机
+    <code>127.0.0.1:8795</code>；不读取 Cookie，不上传云端。
+  </p>
+
+  <script src="popup.js"></script>
+</body>
+</html>

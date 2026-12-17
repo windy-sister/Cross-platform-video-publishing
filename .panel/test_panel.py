@@ -1,0 +1,441 @@
+"""Automated unit and integration tests for the publishing pool panel."""
+
+from datetime import datetime
+from io import BytesIO
+import json
+from threading import Thread
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from PIL import Image
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import unittest
+
+PANEL_DIR = Path(__file__).resolve().parent
+POOL_ROOT = PANEL_DIR.parent
+sys.path.insert(0, str(PANEL_DIR))
+
+import server  # noqa: E402
+
+
+def png(width, height):
+    stream = BytesIO()
+    Image.new("RGB", (width, height), "#315a9b").save(stream, "PNG")
+    return stream.getvalue()
+
+
+class CopyParserTests(unittest.TestCase):
+    def test_markdown_copy_zero_leakage(self):
+        raw = ("## 发布标题\n示例车型的激光雷达如何工作？\n## 视频号短标题\n激光雷达原理\n"
+               "## 简介\n**光束**可以测距。\n## 抖音话题\n#汽车 #知识 #科普 #技术 #3Q智能\n"
+               "## 制作与合规核验记录\nZ:\\test\n-16 LUFS")
+        parsed = server.parse_copy(raw, "零跑B10")
+
+        self.assertEqual(parsed["title"], "示例车型的激光雷达如何工作？")
+        self.assertEqual(parsed["shortTitle"], "激光雷达原理")
+        self.assertEqual(len(parsed["tags"]), 5)
+        self.assertIn("3Q智能", parsed["tags"])
+        self.assertEqual(parsed["warnings"], [])
+        self.assertNotIn("制作与合规核验记录", parsed["body"])
+        self.assertNotIn("Z:\\", parsed["body"])
+        self.assertNotIn("LUFS", parsed["body"])
+        self.assertNotIn("##", parsed["body"])
+        self.assertNotIn("**", parsed["body"])
+
+        wb_text = server.format_copy_for_workbench(raw, "零跑B10", "2026-12-14 09:00")
+        self.assertTrue(wb_text.startswith("标题：示例车型的激光雷达如何工作？"))
+        self.assertIn("定时：2026-12-14 09:00", wb_text)
+        self.assertIn("发布正文：\n", wb_text)
+        self.assertNotIn("Z:\\", wb_text)
+        self.assertNotIn("制作与合规核验记录", wb_text)
+
+    def test_bracketed_copy_zero_leakage_and_scope(self):
+        raw = ("【发布标题】小车安全测试\n【视频号短标题】安全测试\n【简介】测试流程。\n"
+               "【话题】#汽车 #安全 #测试 #科普 #3Q智能\n【指定发布范围】视频号「示例频道」\n"
+               "【物料与合规核验备注】RC-3507")
+        parsed = server.parse_copy(raw, "星愿")
+
+        self.assertEqual(parsed["title"], "小车安全测试")
+        self.assertEqual(parsed["shortTitle"], "安全测试")
+        self.assertEqual(len(parsed["tags"]), 5)
+        self.assertIn("3Q智能", parsed["tags"])
+        self.assertIn("示例频道", parsed["scope"])
+        self.assertEqual(server.extract_wechat_account(parsed["scope"], ""), "示例频道")
+        self.assertEqual(parsed["warnings"], [])
+        self.assertNotIn("指定发布范围", parsed["body"])
+        self.assertNotIn("物料与合规核验备注", parsed["body"])
+        self.assertNotIn("RC-3507", parsed["body"])
+
+    def test_plain_copy_with_inline_title_and_final_tags(self):
+        parsed = server.parse_copy("标题：往返电耗\n\n同一路段，来回各跑一次。\n#高速电耗 #3Q智能\n")
+        self.assertEqual(parsed["title"], "往返电耗")
+        self.assertEqual(parsed["body"], "同一路段，来回各跑一次。")
+        self.assertEqual(parsed["tags"], ["高速电耗", "3Q智能"])
+
+    def test_all_pool_copy_files_parse_cleanly(self):
+        checked = 0
+        for state in server.STATES:
+            state_dir = POOL_ROOT / state
+            if not state_dir.is_dir():
+                continue
+            for copy_file in state_dir.rglob("*发布文案*"):
+                if copy_file.suffix.lower() not in {".txt", ".md"}:
+                    continue
+                checked += 1
+                parsed = server.parse_copy(server.read_text(copy_file), copy_file.parent.name)
+                self.assertTrue(parsed["title"], f"{copy_file} missing title")
+                self.assertTrue(parsed["body"], f"{copy_file} missing body")
+                for forbidden in ("Z:\\", "制作与合规核验记录", "物料与合规核验备注", "【指定发布范围】"):
+                    self.assertNotIn(forbidden, parsed["body"], f"{copy_file} leaked {forbidden}")
+        if not checked:
+            self.skipTest("本机没有发布池文案")
+
+
+class ExampleAccountTests(unittest.TestCase):
+    def setUp(self):
+        config = server.read_account_config(PANEL_DIR / "douyin-accounts.example.json")
+        labels = tuple(row["label"] for row in config.values()) + ("微信视频号",)
+        self.enterContext(patch.multiple(server, DOUYIN_ACCOUNTS=config, ACCOUNTS=labels))
+
+
+class ScheduleIntelTests(ExampleAccountTests):
+    def test_skips_weekends_and_detects_6h_conflict(self):
+        # 2026-12-11 is Friday 15:00 Beijing time
+        friday_now = datetime(2026, 12, 11, 15, 0, tzinfo=server.BEIJING)
+        entries = [
+            {
+                "state": "待发布",
+                "ready": True,
+                "accounts": [
+                    {"name": "抖音 @demoA", "status": "未提交"},
+                    {"name": "抖音 示例乙", "status": "未提交"},
+                    {"name": "微信视频号", "status": "未提交"},
+                ],
+            },
+            {
+                "state": "发布中",
+                "ready": True,
+                "accounts": [
+                    {"name": "抖音 @demoA", "status": "已排期 · 2026-12-11 18:00"},
+                    {"name": "抖音 示例乙", "status": "不发布"},
+                    {"name": "微信视频号", "status": "未提交"},
+                ],
+            },
+        ]
+        intel = server.compute_schedule_intel(entries, ["09:00", "14:00", "20:00"], friday_now)
+        self.assertFalse(intel["isWeekend"])
+        self.assertEqual(intel["dailyQuota"], 1)
+        self.assertEqual(intel["todayUsed"], 1)
+        self.assertEqual(intel["remainingQuota"], 0)
+
+        values = [s["value"] for s in intel["suggestedSlots"]]
+        # First slot is Friday 20:00 (within 6h of 18:00 -> conflict on @demoA!)
+        self.assertEqual(values[0], "2026-12-11 20:00")
+        self.assertIn("抖音 @demoA", intel["suggestedSlots"][0]["conflicts"])
+        # Next slots must skip Saturday 12-12 and Sunday 12-13, landing on Monday 12-14
+        self.assertEqual(values[1], "2026-12-14 09:00")
+        for v in values:
+            dt = datetime.fromisoformat(v)
+            self.assertLess(dt.weekday(), 5, f"Weekend slot suggested: {v}")
+
+
+class LedgerAndGuardTests(ExampleAccountTests):
+    def setUp(self):
+        super().setUp()
+        self.tmp = Path(tempfile.mkdtemp(prefix="pool_test_"))
+        for st in server.STATES:
+            (self.tmp / st).mkdir()
+        (self.tmp / "发布管理.md").write_text(
+            "# 个人视频发布管理\n\n## 发布时间\n- 优先用 **09:00、14:00、20:00**\n\n## 发布台账\n\n"
+            "| 作品 | 素材目录 | 抖音 @demoA | 抖音 示例乙 | 微信视频号 | 备注 |\n"
+            "| --- | --- | --- | --- | --- | --- |\n"
+            "| 测试作品 | 待发布/测试作品 | 未提交 | 不发布 | 示例频道 未提交 | 仅限示例频道 |\n",
+            encoding="utf-8",
+        )
+        entry_dir = self.tmp / "待发布" / "测试作品"
+        entry_dir.mkdir()
+        (entry_dir / "video.mp4").write_bytes(b"fake-mp4")
+        self.folder = entry_dir
+        (entry_dir / "封面3比4.png").write_bytes(png(108, 144))
+        (entry_dir / "测试作品_封面_4x3.png").write_bytes(png(144, 108))
+        (entry_dir / "发布文案.txt").write_text(
+            "发布标题\n测试标题\n\n简介\n测试正文内容。\n\n话题\n#测试 #3Q智能 #汽车 #科普 #新能源\n",
+            encoding="utf-8",
+        )
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_ledger_update_and_state_move(self):
+        server.update_ledger_row(self.tmp, "测试作品", updates={"抖音 @demoA": "已发布 · 2026-12-11 10:00"})
+        new_id = server.move_entry_state(self.tmp, "待发布/测试作品", "发布中")
+        self.assertEqual(new_id, "发布中/测试作品")
+        self.assertTrue((self.tmp / "发布中" / "测试作品" / "video.mp4").is_file())
+        self.assertFalse((self.tmp / "待发布" / "测试作品").exists())
+
+        rows, slots = server.read_ledger(self.tmp)
+        self.assertEqual(slots, ["09:00", "14:00", "20:00"])
+        self.assertEqual(rows["测试作品"]["素材目录"], "发布中/测试作品")
+        self.assertEqual(rows["测试作品"]["抖音 @demoA"], "已发布 · 2026-12-11 10:00")
+
+    def test_receipts_skip_previews_and_drafts_and_track_pending(self):
+        entry = "待发布/测试作品"
+        ledger = self.tmp / "发布管理.md"
+        initial = ledger.read_bytes()
+        wx = dict(action="publish", entryId=entry, account="示例频道", mode="publish")
+        dy = dict(action="douyin-publish", entryId=entry, account="抖音 @demoA")
+        success = 'RESULT: {"published":true,"account":"示例频道"}'
+        for rec, output in [
+            ({**wx, "mode":"draft"}, success),
+            ({**wx, "dryRun":True}, success),
+            (wx.copy(), 'RESULT: {"published":false}'),
+            (dy.copy(), 'RESULT_JSON: {"ok":true,"verifiedCount":0}'),
+            (dy.copy(), '无回执'),
+        ]:
+            server._sync_ledger_after_run(self.tmp, rec, output)
+            self.assertEqual(ledger.read_bytes(), initial)
+            self.assertTrue(self.folder.is_dir())
+        pending = dy.copy()
+        server._sync_ledger_after_run(self.tmp, pending,
+            'RESULT_JSON: {"ok":false,"submitted":true,"needsVerification":true}')
+        self.assertTrue(pending["ledgerSynced"])
+        self.assertIn("待核验",server.read_ledger(self.tmp)[0]["测试作品"]["抖音 @demoA"])
+        self.assertTrue(self.folder.is_dir())
+        schedule = "2027-01-01 20:00"
+        server._sync_ledger_after_run(self.tmp, {**dy, "schedule":schedule},
+            'RESULT_JSON: {"ok":true,"submitted":true,"verifiedCount":1}')
+        row = server.read_ledger(self.tmp)[0]["测试作品"]
+        self.assertIn("已排期",row["抖音 @demoA"])
+        self.assertIn(schedule,row["抖音 @demoA"])
+        self.assertEqual(row["素材目录"],"发布中/测试作品")
+        server._sync_ledger_after_run(self.tmp, {**wx,"entryId":row["素材目录"]}, success)
+        row = server.read_ledger(self.tmp)[0]["测试作品"]
+        self.assertIn("示例频道 已发布",row["微信视频号"])
+        self.assertEqual(row["素材目录"],"发布中/测试作品")
+
+    def test_confirmed_receipts_move_only_after_both_platforms(self):
+        wx = dict(action="publish", entryId="待发布/测试作品", account="示例频道")
+        server._sync_ledger_after_run(self.tmp,wx,'RESULT: {"account":"示例频道","published":true}')
+        self.assertTrue(wx["ledgerSynced"])
+        self.assertTrue((self.tmp/"发布中"/"测试作品").is_dir())
+        dy = dict(action="douyin-publish", entryId="发布中/测试作品", account="抖音 @demoA")
+        log = 'RESULT_JSON: {"ok":true,"verifiedCount":1,"account":"抖音 @demoA"}'
+        server._sync_ledger_after_run(self.tmp,dy,log)
+        server._sync_ledger_after_run(self.tmp,dy,log)
+        self.assertTrue(dy["ledgerSynced"])
+        self.assertTrue((self.tmp/"已经发布"/"测试作品"/"video.mp4").is_file())
+        self.assertEqual(server.read_ledger(self.tmp)[0]["测试作品"]["素材目录"], "已经发布/测试作品")
+
+    def test_interaction_identity(self):
+        folder = self.tmp / "媒体工作台" / "workspace"
+        folder.mkdir(parents=True)
+        (folder / "wechat-accounts.json").write_text('["示例频道"]', encoding="utf-8")
+        for action in ("open", "previous", "next", "search", "fill"):
+            body = dict(action=action, author="测试作者", text="文字", identity="desktop", clientKey="32-1234-55")
+            meta, payload = server.prepare_interaction(self.tmp, body)
+            self.assertEqual(meta["account"], "微信窗口 · 32")
+            self.assertEqual(payload["clientKey"], body["clientKey"])
+            self.assertEqual(payload["account"], "")
+            with self.assertRaises(ValueError):
+                server.prepare_interaction(self.tmp, dict(body, account="示例频道"))
+        with self.assertRaises(ValueError):
+            server.prepare_interaction(self.tmp, dict(action="login", identity="desktop"))
+        with self.assertRaises(ValueError):
+            server.prepare_interaction(self.tmp, dict(action="open", account="已移除的账号"))
+        for action in ("login", "open"):
+            meta, payload = server.prepare_interaction(self.tmp, dict(action=action, account="示例频道"))
+            self.assertEqual(payload["account"], "示例频道")
+            self.assertEqual(meta["mode"], action)
+
+    def test_cover_integrity_and_no_overwrite(self):
+        def entry():
+            return server.get_snapshot(self.tmp)["entries"][0]
+
+        self.assertTrue(entry()["ready"])
+        self.assertEqual(entry()["cover"]["width"], 108)
+        self.assertEqual(entry()["cover43"]["width"], 144)
+        horizontal = self.folder / "测试作品_封面_4x3.png"
+        for bad in (b"broken", png(144,144), png(108,144), png(144,108)[:-20]):
+            horizontal.write_bytes(bad)
+            self.assertFalse(entry()["ready"])
+            self.assertIn("4:3 横封面", entry()["missing"])
+            with self.assertRaisesRegex(ValueError, "4:3"):
+                server.prepare_workbench_batch(self.tmp, self.tmp, "待发布/测试作品", "示例频道", "", "bad")
+        horizontal.unlink()
+        self.assertTrue(entry()["ready"])
+        self.assertEqual(entry()["missing"], [])
+        _, target, _ = server.prepare_workbench_batch(self.tmp, self.tmp, "待发布/测试作品", "示例频道", "", "vertical")
+        self.assertTrue((target / "封面_3比4.png").exists())
+        self.assertFalse((target / "封面_4比3.png").exists())
+        with self.assertRaisesRegex(ValueError, "4:3"):
+            server.import_cover(self.folder, "43", png(108,144))
+        server.import_cover(self.folder, "43", png(144,108))
+        self.assertTrue(entry()["ready"])
+        with self.assertRaisesRegex(ValueError, "已存在"):
+            server.import_cover(self.folder, "43", png(400,300))
+        self.assertEqual(entry()["cover43"]["width"], 144)
+        horizontal.write_bytes(png(400,300))
+        self.assertFalse(entry()["ready"])
+        self.assertIn("多张", entry()["coverProblems"][0])
+        (self.folder / "封面3比4.png").unlink()
+        self.assertIsNone(entry()["cover34"])
+        self.assertFalse(entry()["ready"])
+
+    def test_publish_login_only_opens_fixed_page(self):
+        wb = server.workbench_dir(self.tmp)
+        wb.mkdir()
+        (wb / "auto-publish.ps1").touch()
+        httpd = server.PanelServer(("127.0.0.1", 0), server.Panel)
+        host = "127.0.0.1:" + str(httpd.server_port)
+        httpd.allowed_hosts = {host}
+        httpd.pool = self.tmp
+        Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+
+        def post(path, body, origin=None):
+            req = Request("http://" + host + path, data=json.dumps(body).encode(),
+                          headers={"Content-Type": "application/json", "Origin": origin or "http://" + host})
+            with urlopen(req, timeout=5) as resp:
+                return json.load(resp)
+
+        with patch.object(server, "WECHAT_LOGIN_PROC", None), patch.object(server, "CURRENT_RUN", None), \
+             patch.object(server, "find_chrome_exe", return_value="chrome"), \
+             patch.object(server.subprocess, "Popen") as launch, \
+             patch.object(server, "launch_node_run", return_value={"id":"login","status":"running"}) as node:
+            launch.return_value.poll.return_value = None
+            path = "/api/workbench/login"
+            with self.assertRaises(HTTPError):
+                post(path, {"url":"https://invalid.test/"})
+            with self.assertRaises(HTTPError):
+                post(path, {}, "https://invalid.test")
+            launch.assert_not_called()
+            self.assertTrue(post(path, {})["ok"])
+            args = launch.call_args.args[0]
+            self.assertEqual(args[-1], "https://channels.weixin.qq.com/platform/post/create")
+            self.assertIn("--user-data-dir=" + str(wb / ".browser" / "persist-sph-5"), args)
+            for url in (path, "/api/workbench/publish"):
+                with self.assertRaises(HTTPError) as caught:
+                    post(url, {})
+                self.assertEqual(caught.exception.code, 409)
+            launch.assert_called_once()
+            launch.return_value.poll.return_value = 0
+            server.check_wechat_window()
+            with self.assertRaises(HTTPError):
+                post("/api/douyin/login", {"accountKey":"unknown"})
+            node.assert_not_called()
+            post("/api/douyin/login", {"accountKey":"demoA"})
+            self.assertEqual(node.call_args.args[2][1:3], ["login", "demoA"])
+            switch = "/api/workbench/switch-account"
+            (wb / "workspace").mkdir()
+            (wb / "workspace" / "wechat-accounts.json").write_text('["示例频道"]',encoding="utf8")
+            script = wb / "tools" / "sph" / "select-account.mjs"
+            script.parent.mkdir(parents=True)
+            script.touch()
+            with self.assertRaises(HTTPError):
+                post(switch, {"account":"未登记"})
+            launch.return_value.poll.return_value = None
+            post(switch, {"account":"示例频道"})
+            self.assertEqual(node.call_args.args[1]["action"], "wechat-switch")
+            self.assertEqual(node.call_args.args[2][-2:], ["--switch","示例频道"])
+            launch.assert_called_once()
+
+    def test_double_cover_http_import_and_job(self):
+        (self.folder / "测试作品_封面_4x3.png").unlink()
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Panel)
+        host = "127.0.0.1:" + str(httpd.server_port)
+        httpd.allowed_hosts = {host}
+        httpd.pool = self.tmp
+        Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+
+        def post(path, data, mime="application/json"):
+            req = Request("http://" + host + path, data=data, headers={"Content-Type": mime})
+            with urlopen(req, timeout=5) as resp:
+                return json.load(resp)
+
+        entry_id = "待发布/测试作品"
+        job = dict(entryId=entry_id, accountKey="demoA", dryRun=True)
+        def send():
+            return post("/api/douyin/publish", json.dumps(job).encode())
+        with patch.object(server, "launch_node_run", return_value={"id":"test","status":"running"}) as launch, \
+             patch.object(server, "douyin_profiles_dir", return_value=self.tmp), \
+             patch.object(server, "find_chrome_exe", return_value="chrome"):
+            self.assertEqual(send()["id"], "test")
+            vertical = json.loads(Path(launch.call_args.args[2][-1]).read_text(encoding="utf-8"))
+            self.assertIsNone(vertical["cover43Path"])
+            self.assertEqual(set(vertical["coverHashes"]), {"34"})
+            launch.reset_mock()
+            query = server.urlencode({"entryId":entry_id, "slot":"43"})
+            post("/api/entry/cover?" + query, png(144,108), "image/png")
+            self.assertEqual(send()["id"], "test")
+            payload = json.loads(Path(launch.call_args.args[2][-1]).read_text(encoding="utf-8"))
+            self.assertEqual(Path(payload["cover34Path"]).name, "封面3比4.png")
+            self.assertEqual(Path(payload["cover43Path"]).name, "封面_4比3.png")
+            self.assertEqual(set(payload["coverHashes"]), {"34","43"})
+            job["coverHashes"] = payload["coverHashes"]
+            Path(payload["cover43Path"]).write_bytes(png(400,300))
+            with self.assertRaises(HTTPError):
+                send()
+            launch.assert_called_once()
+
+    def test_comment_guard_and_copy_separation(self):
+        raw = "发布正文：正文\n评论区问题：你怎么看？\n话题：#汽车"
+        self.assertEqual(server.parse_copy(raw)["comment"], "你怎么看？")
+        self.assertNotIn("你怎么看", server.format_copy_for_workbench(raw, "测试"))
+        folder = self.tmp / "媒体工作台" / "workspace"
+        folder.mkdir(parents=True)
+        (folder / "wechat-accounts.json").write_text('["示例频道","其他账户"]', encoding="utf-8")
+        job = dict(action="send", account="示例频道", entryId="待发布/测试作品", text="你怎么看？")
+        with self.assertRaisesRegex(ValueError, "发布状态"):
+            server.prepare_interaction(self.tmp, job)
+        server.update_ledger_row(self.tmp, "测试作品", updates={"微信视频号": "示例频道 已发布"})
+        with self.assertRaisesRegex(ValueError, "确认发表"):
+            server.prepare_interaction(self.tmp, job)
+        job["confirmed"] = True
+        with self.assertRaisesRegex(ValueError, "归属账号"):
+            server.prepare_interaction(self.tmp, dict(job, account="其他账户"))
+        meta, payload = server.prepare_interaction(self.tmp, job)
+        self.assertEqual(payload["text"], "你怎么看？")
+        self.assertEqual(meta["action"], "wechat-interact")
+        self.assertNotIn("text", meta)
+        with self.assertRaises(ValueError):
+            server.prepare_interaction(self.tmp, dict(job, action="unlisted"))
+
+    def test_wechat_scope_guard_blocks_wrong_account(self):
+        wb_dir = self.tmp / "媒体工作台"
+        (wb_dir / "workspace" / "console-batches").mkdir(parents=True)
+        with self.assertRaises(ValueError) as ctx:
+            server.prepare_workbench_batch(self.tmp, wb_dir, "待发布/测试作品", "示例其他频道", "", "run-1")
+        self.assertIn("示例频道", str(ctx.exception))
+
+        # Matching designated account succeeds
+        batch_root, target_dir, vid_name = server.prepare_workbench_batch(
+            self.tmp, wb_dir, "待发布/测试作品", "示例频道", "", "run-2"
+        )
+        self.assertEqual(vid_name, "video.mp4")
+        self.assertTrue((target_dir / "发布文案.txt").is_file())
+        self.assertEqual((target_dir / "封面_3比4.png").read_bytes(), png(108,144))
+        self.assertEqual((target_dir / "封面_4比3.png").read_bytes(), png(144,108))
+
+
+class LiveSnapshotTests(unittest.TestCase):
+    @unittest.skipUnless((POOL_ROOT / "发布管理.md").exists(), "尚未初始化发布池")
+    def test_real_pool_snapshot_has_zero_issues(self):
+        snap = server.get_snapshot(POOL_ROOT)
+        self.assertEqual(snap["issues"], [])
+        for state in server.STATES:
+            folders = {p.name for p in (POOL_ROOT / state).iterdir() if p.is_dir() and not p.name.startswith(".")}
+            entries = [e for e in snap["entries"] if e["state"] == state]
+            self.assertEqual(snap["counts"][state], len(entries))
+            self.assertEqual(folders, {e["directory"] for e in entries if e["directory"]})
+        self.assertIn("quota", snap)
+        self.assertTrue(len(snap["quota"]["suggestedSlots"]) >= 4)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

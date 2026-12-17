@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "媒体工作台数据连接器",
+  "version": "0.1.3",
+  "description": "媒体工作台：在你已登录的视频号助手页面里读取本账号作品数据（含快划率），发送到本机看板服务；不读 Cookie、不上传云端。",
+  "permissions": [
+    "storage",
+    "alarms",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://channels.weixin.qq.com/*",
+    "http://127.0.0.1:8795/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "视频号数据连接器"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://channels.weixin.qq.com/*"
+      ],
+      "js": [
+        "page-bridge.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://channels.weixin.qq.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ]
+}

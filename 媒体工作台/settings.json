@@ -1,0 +1,8 @@
+{
+  "Workspace": "workspace",
+  "SkillRoot": ".",
+  "Node": "runtime/node/node.exe",
+  "Ffprobe": "runtime/ffmpeg/ffprobe.exe",
+  "Browser": "chrome",
+  "DashboardPort": 8791
+}

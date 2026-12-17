@@ -1,0 +1,29 @@
+* { box-sizing: border-box; }
+body {
+  width: 320px; margin: 0; padding: 14px;
+  font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  background: radial-gradient(400px 220px at 10% -10%, rgba(124,108,255,.3), transparent 60%), #070b16;
+  color: #e9edff;
+}
+header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.logo { width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(135deg,#7c6cff,#39d0c3); display: flex; align-items: flex-end; justify-content: center; gap: 3px; padding: 7px; }
+.logo i { width: 3px; border-radius: 2px; background: rgba(255,255,255,.92); }
+.logo i:nth-child(1) { height: 7px; opacity: .7; }
+.logo i:nth-child(2) { height: 13px; }
+.logo i:nth-child(3) { height: 10px; opacity: .82; }
+header b { display: block; font-size: 13px; }
+header small { display: block; font-size: 10.5px; color: #8b96b8; margin-top: 1px; }
+.status { border: 1px solid rgba(124,140,255,.16); border-radius: 12px; padding: 8px 11px; background: rgba(15,22,42,.75); margin-bottom: 11px; }
+.row { display: flex; justify-content: space-between; gap: 10px; font-size: 11.5px; padding: 4px 0; }
+.row span { color: #8b96b8; }
+.row b { font-weight: 600; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.ok { color: #31d2a1; }
+.err { color: #ff6b8d; }
+.switch { display: flex; align-items: flex-start; gap: 8px; font-size: 11px; color: #aab4d4; line-height: 1.5; margin: 4px 0 11px; }
+.switch input { margin-top: 2px; accent-color: #7c6cff; }
+.actions { display: flex; gap: 8px; margin-bottom: 8px; }
+button { flex: 1; padding: 8px 10px; border-radius: 9px; border: 1px solid rgba(124,140,255,.22); background: rgba(18,25,46,.9); color: #e9edff; font-size: 12px; cursor: pointer; font-family: inherit; }
+button:hover { border-color: rgba(124,140,255,.5); }
+button.primary { background: linear-gradient(135deg,#7c6cff,#39d0c3); border: none; font-weight: 600; color: #fff; }
+.hint { font-size: 10.5px; color: #7f8bab; line-height: 1.6; margin: 8px 0 0; }
+code { font-family: Consolas, monospace; color: #39d0c3; }

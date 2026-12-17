@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>发布工作台</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1">
+  <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
+  <link rel="apple-touch-icon" href="/icon.png?v=1">
+  <link rel="stylesheet" href="/panel.css?v=19">
+  <script src="/panel.js?v=28" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container">
+      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#295cff"/><path d="M6 11.5 24.2 6a1.3 1.3 0 0 1 1.6 1.6L20 25a1.3 1.3 0 0 1-2.4.2l-3.1-6.1 7-9-9 7-6.7-3.3a1.25 1.25 0 0 1 .2-2.3Z" fill="#fff"/></svg>
+      <h1>发布工作台</h1>
+      <nav class="tabs" id="tabs" aria-label="按发布状态筛选"></nav>
+      <div class="header-actions">
+        <div class="login-picker">
+          <button class="button primary" id="login-open" type="button" data-task="login" aria-expanded="false" aria-controls="login-options">登录发布页<span data-icon="down"></span></button>
+          <div id="login-options" role="group" aria-label="选择登录平台和账号" hidden></div>
+        </div>
+        <button class="button" id="refresh" aria-label="刷新" type="button"><span data-icon="refresh"></span><span>刷新</span></button>
+      </div>
+    </div>
+  </header>
+  <main class="container">
+    <div id="issues" class="issues" role="status" hidden></div>
+    <div id="login-notice" role="status" hidden></div>
+    <div id="wb-banner" role="status" hidden></div>
+    <div id="batch-result" role="status" hidden></div>
+    <section class="queue" id="queue" aria-label="作品管理">
+      <div class="queue-heading">
+        <h2>作品看板<span id="work-count"></span></h2>
+        <div class="platforms" id="platforms" role="group" aria-label="按平台筛选"></div>
+        <select id="douyin-filter" aria-label="筛选抖音账号" hidden></select>
+        <div class="filters">
+          <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="搜索作品或账号" aria-label="搜索作品或账号"></label>
+          <button id="batch-start" class="button primary" type="button" hidden>批量发布</button>
+          <button id="archive-start" class="button" type="button" hidden>批量归档</button>
+        </div>
+      </div>
+      <div id="archive-bar" class="archive-bar" hidden>
+        <label><input type="checkbox" id="archive-all">全选<span id="archive-total"></span></label>
+        <select id="batch-filter" aria-label="按目标账号筛选" hidden></select>
+        <span class="archive-note" id="selection-note">未完成的作品也可归档，保留各账号发布记录</span>
+        <button class="text-button secondary" id="archive-cancel" type="button">取消</button>
+        <button class="button primary" id="archive-submit" type="button" disabled>移入已发布</button>
+      </div>
+      <div id="archive-result" role="status" hidden>
+        <span id="archive-message"></span>
+        <button id="archive-dismiss" type="button" class="text-button">关闭</button>
+      </div>
+      <div id="works" aria-live="polite"><div class="empty">正在读取作品…</div></div>
+    </section>
+  </main>
+  <dialog class="details" id="batch-dialog" aria-labelledby="batch-title">
+    <div class="dialog-header">
+      <div><p class="dialog-state">平台定时发布 · 北京时间</p><h2 id="batch-title">批量发布</h2></div>
+      <button class="close" id="batch-close" type="button" aria-label="关闭排期"><span data-icon="close"></span></button>
+    </div>
+    <div class="batch-settings">
+      <label>开始日期<input type="date" id="batch-date"></label>
+      <label>统一账号<select id="batch-account"></select></label>
+    </div>
+    <p id="batch-times"></p>
+    <div id="batch-plan"></div>
+    <div class="batch-footer">
+      <p id="batch-note" role="status"></p>
+      <button type="button" id="batch-confirm" class="button primary"></button>
+    </div>
+  </dialog>
+  <dialog class="details" id="details" aria-labelledby="detail-title">
+    <div class="dialog-header">
+      <div><p class="dialog-state" id="detail-state"></p><h2 id="detail-title"></h2></div>
+      <div class="drawer-controls">
+      <button class="close" id="close" type="button" aria-label="关闭详情"><span data-icon="close"></span></button></div>
+    </div>
+    <div class="dialog-body" id="detail-body"></div>
+  </dialog>
+</body>
+</html>
