@@ -170,6 +170,16 @@ if (MODE !== 'draft') {
   const id = await findPublished(readPostPage, desc);
   if (id) {
     T('已跳过 ' + mp4 + '：视频号助手中已有相同发布文案的已发表作品，作品 ID ' + id);
+    console.log('RESULT:', JSON.stringify({
+      account: EXPECT_NICK,
+      dir: path.basename(DIR),
+      mode: EFFECTIVE_MODE,
+      published: true,
+      alreadyPublished: true,
+      postId: id,
+      schedTime: '',
+      method: 'existing',
+    }));
     process.exit(20);
   }
   const accountKey = createHash('sha256').update(who2.finderId).digest('hex');

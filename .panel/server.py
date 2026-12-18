@@ -1119,17 +1119,21 @@ def _sync_ledger_after_run(root, rec, log_text):
             if rec.get("mode") == "draft":
                 return
             m = re.search(r"RESULT:\s*(\{[^\n]+\})", log_text)
-            if not m:
+            res = json.loads(m.group(1)) if m else None
+            existing_match = re.search(r"视频号助手中已有相同发布文案的已发表作品，作品\s*ID\s*(\S+)", log_text)
+            already_published = bool((res and res.get("alreadyPublished")) or existing_match)
+            if not already_published and (not res or not res.get("published")):
                 return
-            res = json.loads(m.group(1))
-            if not res.get("published"):
-                return
-            acct_name = rec.get("account") or res.get("account") or ""
-            status_text = (
-                f"{acct_name} 已排期 · {schedule}（北京时间）"
-                if schedule
-                else f"{acct_name} 已发布 · {now_hm}（北京时间）"
-            ).strip()
+            acct_name = rec.get("account") or (res.get("account") if res else "") or ""
+            if already_published:
+                status_text = f"{acct_name} 已发布（平台已有同文案作品）".strip()
+                rec["alreadyPublished"] = True
+            else:
+                status_text = (
+                    f"{acct_name} 已排期 · {schedule}（北京时间）"
+                    if schedule
+                    else f"{acct_name} 已发布 · {now_hm}（北京时间）"
+                ).strip()
             update_ledger_row(root, name, updates={"微信视频号": status_text})
             rows, _ = read_ledger(root)
             row = rows.get(name, {})
@@ -1630,12 +1634,14 @@ def get_workbench_status(root):
                 "viaBridge": bool(bridge_id),
                 "canCancel": CURRENT_RUN["status"] == "running" and CURRENT_PROC is not None,
                 "ledgerSynced": bool(CURRENT_RUN.get("ledgerSynced")),
+                "alreadyPublished": bool(CURRENT_RUN.get("alreadyPublished")),
                 "logTail": log_tail,
             }
     if sync_candidate:
         _sync_ledger_after_run(root, sync_candidate[0], sync_candidate[1])
         if run_view:
             run_view["ledgerSynced"] = bool(sync_candidate[0].get("ledgerSynced"))
+            run_view["alreadyPublished"] = bool(sync_candidate[0].get("alreadyPublished"))
     return {
         "installed": installed,
         "path": str(wb_dir) if installed else "",

@@ -463,6 +463,7 @@ function taskMessage(run) {
   if (run.status === "completed") {
     if (run.dryRun) return "检查完成";
     if (run.mode === "draft") return "草稿已保存";
+    if (run.alreadyPublished) return "平台已有同文案作品，已同步台账并跳过重复发布";
     if (!run.ledgerSynced) return "操作已结束，请核对平台记录";
     return run.schedule ? "已安排定时发布" : "发布完成";
   }
@@ -1337,8 +1338,9 @@ async function runScheduledItem({entry,target,schedule}) {
       if (run.ledgerSynced) {
         const pool=await batchRead("/api/pool");
         const saved=pool.entries.find(e=>batchName(e)===batchName(entry))?.accounts.find(a=>a.name===target.field);
-        if (saved?.status.includes("已排期") && saved.status.includes(schedule) &&
-            (target.dy || saved.status.startsWith(target.name+" "))) return;
+        const scheduledOk=saved?.status.includes("已排期") && saved.status.includes(schedule);
+        const alreadyOk=saved?.status.includes("已发布") && !saved.status.includes("待核验");
+        if ((scheduledOk || alreadyOk) && (target.dy || saved.status.startsWith(target.name+" "))) return;
         throw new Error("平台回执与本地排期不一致，请先核对。");
       }
       completedAt ||= Date.now();

@@ -229,6 +229,30 @@ class LedgerAndGuardTests(ExampleAccountTests):
         self.assertTrue((self.tmp/"已经发布"/"测试作品"/"video.mp4").is_file())
         self.assertEqual(server.read_ledger(self.tmp)[0]["测试作品"]["素材目录"], "已经发布/测试作品")
 
+    def test_already_published_skip_syncs_ledger_and_advances_state(self):
+        wx = dict(action="publish", entryId="待发布/测试作品", account="示例频道", mode="publish", schedule="2027-01-01 08:00")
+        skip_log = (
+            "[9.2s] 已跳过 video.mp4：视频号助手中已有相同发布文案的已发表作品，作品 ID export/TestPostId123\n"
+            "RESULT: {\"account\":\"示例频道\",\"published\":true,\"alreadyPublished\":true,\"postId\":\"export/TestPostId123\"}\n"
+        )
+        server._sync_ledger_after_run(self.tmp, wx, skip_log)
+        self.assertTrue(wx["ledgerSynced"])
+        self.assertTrue(wx["alreadyPublished"])
+        row = server.read_ledger(self.tmp)[0]["测试作品"]
+        self.assertEqual(row["微信视频号"], "示例频道 已发布（平台已有同文案作品）")
+        self.assertEqual(row["素材目录"], "发布中/测试作品")
+        self.assertTrue((self.tmp / "发布中" / "测试作品" / "video.mp4").is_file())
+
+    def test_legacy_skip_log_without_result_json_also_syncs_ledger(self):
+        wx = dict(action="publish", entryId="待发布/测试作品", account="示例频道", mode="publish")
+        legacy_log = "[9.2s] 已跳过 video.mp4：视频号助手中已有相同发布文案的已发表作品，作品 ID export/LegacyId999\n"
+        server._sync_ledger_after_run(self.tmp, wx, legacy_log)
+        self.assertTrue(wx["ledgerSynced"])
+        self.assertTrue(wx["alreadyPublished"])
+        row = server.read_ledger(self.tmp)[0]["测试作品"]
+        self.assertEqual(row["微信视频号"], "示例频道 已发布（平台已有同文案作品）")
+        self.assertEqual(row["素材目录"], "发布中/测试作品")
+
     def test_interaction_identity(self):
         folder = self.tmp / "媒体工作台" / "workspace"
         folder.mkdir(parents=True)
