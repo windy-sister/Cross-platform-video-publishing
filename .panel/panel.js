@@ -425,7 +425,8 @@ function taskMessage(run) {
       return "未确认目标账号，请关闭旧的视频号窗口后重试";
     }
     if (log.includes("请手动切换视频号")) return "请在视频号助手的账号列表选择「"+run.account+"」，工作台会重新核对";
-    if (log.lastIndexOf("已发起微信快捷登录")>log.lastIndexOf("正在切换视频号")) return "请在微信确认登录";
+    if (log.lastIndexOf("已自动点击微信确认登录")>log.lastIndexOf("正在切换视频号")) return "已自动确认微信授权，正在核对视频号…";
+    if (log.lastIndexOf("已发起微信快捷登录")>log.lastIndexOf("正在切换视频号")) return "正在自动点击微信确认登录…";
     if (log.includes("请先在视频号助手扫码登录") && !log.includes("正在切换视频号")) return "请在 Chrome 中扫码登录视频号助手";
     return "正在切换并核对视频号…";
   }

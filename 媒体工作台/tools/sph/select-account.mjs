@@ -1,9 +1,48 @@
 import fs from 'node:fs';
+import {spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright-core';
 import {assistantPage,accountPanel,chooseAccount,readIdentity,logoutMismatch,assertNoPendingWork,hasAccountPicker,quickLoginButton} from './account-panel.mjs';
 
 const [port,action,arg] = process.argv.slice(2);
 const pause = ms => new Promise(resolve=>setTimeout(resolve,ms));
+const confirmScript = fileURLToPath(new URL('../../confirm-wechat.ps1', import.meta.url));
+const winPs = fs.existsSync('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe')
+  ? 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
+  : 'powershell.exe';
+
+function tryConfirmWechat() {
+  if (process.platform !== 'win32' || !fs.existsSync(confirmScript)) return Promise.resolve(false);
+  return new Promise(resolve => {
+    let settled = false;
+    let output = '';
+    const child = spawn(winPs, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', confirmScript], {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { child.kill(); } catch {}
+      resolve(false);
+    }, 12000);
+    child.stdout.on('data', chunk => { output += chunk.toString('utf8'); });
+    child.on('error', () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(false);
+    });
+    child.on('close', code => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const line = output.split(/\r?\n/).find(s => s.includes('已按微信授权弹窗'));
+      if (line) console.log(line.trim());
+      resolve(code === 0);
+    });
+  });
+}
 
 function registeredRole(name) {
   const file=new URL('../../workspace/wechat-accounts.json',import.meta.url);
@@ -63,7 +102,7 @@ async function run() {
     if (manual) {
       await assertNoPendingWork(page);
       let deadline=Date.now()+90000;
-      let quickRequested=false, loggedOut=false, prompted=false;
+      let quickRequested=false, quickConfirmed=false, confirmAttempts=0, loggedOut=false, prompted=false;
       while (Date.now()<deadline && !page.isClosed()) {
         const current=await readIdentity(page);
         if (current===target) return 0;
@@ -75,7 +114,8 @@ async function run() {
           if (result==='picker') break;
           console.log('已退出当前视频号，请重新登录');
           loggedOut=true;
-          quickRequested=prompted=false;
+          quickRequested=quickConfirmed=prompted=false;
+          confirmAttempts=0;
           deadline=Date.now()+90000;
           continue;
         }
@@ -84,11 +124,26 @@ async function run() {
           const quick=await quickLoginButton(page);
           if (quick) {
             quickRequested=true;
+            quickConfirmed=false;
+            confirmAttempts=0;
             await quick.click({timeout:2000});
-            console.log('已发起微信快捷登录，请在微信确认');
+            console.log('已发起微信快捷登录，正在自动确认微信授权');
+            await pause(1200);
+            if (await tryConfirmWechat()) {
+              quickConfirmed=true;
+              console.log('已自动点击微信确认登录');
+            }
+            confirmAttempts++;
+            continue;
           } else if (!prompted) {
             prompted=true;
             console.log('请先在视频号助手扫码登录');
+          }
+        } else if (!quickConfirmed && confirmAttempts < 5) {
+          confirmAttempts++;
+          if (await tryConfirmWechat()) {
+            quickConfirmed=true;
+            console.log('已自动点击微信确认登录');
           }
         }
         await pause(1600);
