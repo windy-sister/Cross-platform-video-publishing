@@ -422,6 +422,107 @@ class LedgerAndGuardTests(ExampleAccountTests):
         self.assertEqual((target_dir / "封面_3比4.png").read_bytes(), png(108,144))
         self.assertEqual((target_dir / "封面_4比3.png").read_bytes(), png(144,108))
 
+    def test_multipart_upload_end_to_end_and_guards(self):
+        httpd = server.PanelServer(("127.0.0.1", 0), server.Panel)
+        host = "127.0.0.1:" + str(httpd.server_port)
+        httpd.allowed_hosts = {host}
+        httpd.pool = self.tmp
+        Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+
+        def encode_multipart(fields, file_parts):
+            boundary = "----TestUploadBoundary987654"
+            chunks = []
+            for k, v in fields.items():
+                chunks.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode("utf-8"))
+            for k, (fname, mime, raw_bytes) in file_parts.items():
+                chunks.append(
+                    f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"; filename=\"{fname}\"\r\n"
+                    f"Content-Type: {mime}\r\n\r\n".encode("utf-8") + raw_bytes + b"\r\n"
+                )
+            chunks.append(f"--{boundary}--\r\n".encode("utf-8"))
+            return boundary, b"".join(chunks)
+
+        def post_upload(fields, file_parts):
+            boundary, payload = encode_multipart(fields, file_parts)
+            req = Request(
+                f"http://{host}/api/entry/upload",
+                data=payload,
+                headers={
+                    "Content-Type": f"multipart/form-data; boundary={boundary}",
+                    "Origin": f"http://{host}",
+                },
+            )
+            with urlopen(req, timeout=10) as resp:
+                return resp.status, json.load(resp)
+
+        # 1. Full upload with video (>256KB to exercise multi-chunk streaming), 3:4 & 4:3 covers, structured fields
+        video_bytes = b"\x00\x00\x00\x18ftypmp42" + (b"ABCD1234" * 40000)
+        status, res = post_upload(
+            {
+                "folder": "新车_上传测试",
+                "title": "新车上传测试标题",
+                "shortTitle": "新车测试",
+                "body": "这是通过上传接口提交的正文。",
+                "tags": "#新车 #3Q智能 #评测 #科普 #实测",
+                "comment": "你怎么看这款车？",
+                "wechatAccount": "示例频道",
+                "douyinAccounts": json.dumps(["demoA"]),
+                "note": "接口上传测试",
+            },
+            {
+                "video": ("新车成片.mp4", "video/mp4", video_bytes),
+                "cover34": ("竖图.png", "image/png", png(108, 144)),
+                "cover43": ("横图.png", "image/png", png(144, 108)),
+            },
+        )
+        self.assertEqual(status, 201)
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["ready"])
+        self.assertEqual(res["entryId"], "待发布/新车_上传测试")
+        self.assertEqual(res["warnings"], [])
+        uploaded_dir = self.tmp / "待发布" / "新车_上传测试"
+        self.assertEqual((uploaded_dir / "新车成片.mp4").read_bytes(), video_bytes)
+        self.assertTrue((uploaded_dir / "封面_3比4.png").is_file())
+        self.assertTrue((uploaded_dir / "封面_4比3.png").is_file())
+        self.assertTrue((uploaded_dir / "发布文案.txt").is_file())
+        rows, _ = server.read_ledger(self.tmp)
+        row = rows["新车_上传测试"]
+        self.assertEqual(row["抖音 @demoA"], "未提交")
+        self.assertEqual(row["抖音 示例乙"], "不发布")
+        self.assertEqual(row["微信视频号"], "示例频道 未提交")
+        self.assertEqual(row["备注"], "接口上传测试")
+
+        # 2. Duplicate folder rejected without overwriting
+        with self.assertRaises(HTTPError) as dup_err:
+            post_upload({"folder": "新车_上传测试"}, {"video": ("dup.mp4", "video/mp4", b"short")})
+        self.assertEqual(dup_err.exception.code, 400)
+        self.assertEqual((uploaded_dir / "新车成片.mp4").read_bytes(), video_bytes)
+
+        # 3. Invalid cover ratio rejected & staging dir cleaned up
+        with self.assertRaises(HTTPError) as bad_cov:
+            post_upload(
+                {"folder": "坏封面测试"},
+                {
+                    "video": ("v.mp4", "video/mp4", b"data"),
+                    "cover34": ("square.png", "image/png", png(120, 120)),
+                },
+            )
+        self.assertEqual(bad_cov.exception.code, 400)
+        self.assertFalse((self.tmp / "待发布" / "坏封面测试").exists())
+        self.assertEqual(list((self.tmp / "待发布").glob(".upload-*")), [])
+
+        # 4. Missing video rejected
+        with self.assertRaises(HTTPError) as no_vid:
+            post_upload({"folder": "缺视频", "title": "缺视频"}, {})
+        self.assertEqual(no_vid.exception.code, 400)
+
+        # 5. Bad video extension rejected
+        with self.assertRaises(HTTPError) as bad_ext:
+            post_upload({"folder": "坏格式"}, {"video": ("bad.exe", "application/octet-stream", b"MZ")})
+        self.assertEqual(bad_ext.exception.code, 400)
+
 
 class LiveSnapshotTests(unittest.TestCase):
     @unittest.skipUnless((POOL_ROOT / "发布管理.md").exists(), "尚未初始化发布池")

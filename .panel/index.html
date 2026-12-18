@@ -7,16 +7,28 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1">
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
   <link rel="apple-touch-icon" href="/icon.png?v=1">
-  <link rel="stylesheet" href="/panel.css?v=19">
-  <script src="/panel.js?v=28" defer></script>
+  <link rel="stylesheet" href="/panel.css?v=20">
+  <script src="/panel.js?v=29" defer></script>
 </head>
 <body>
   <header class="topbar">
     <div class="container">
-      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#295cff"/><path d="M6 11.5 24.2 6a1.3 1.3 0 0 1 1.6 1.6L20 25a1.3 1.3 0 0 1-2.4.2l-3.1-6.1 7-9-9 7-6.7-3.3a1.25 1.25 0 0 1 .2-2.3Z" fill="#fff"/></svg>
-      <h1>发布工作台</h1>
+      <div class="brand">
+        <svg class="brand-mark" width="34" height="34" viewBox="0 0 32 32" aria-hidden="true">
+          <defs>
+            <linearGradient id="brand-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#2962ff"/>
+              <stop offset="100%" stop-color="#5b46f6"/>
+            </linearGradient>
+          </defs>
+          <rect width="32" height="32" rx="9" fill="url(#brand-grad)"/>
+          <path d="M6 11.5 24.2 6a1.3 1.3 0 0 1 1.6 1.6L20 25a1.3 1.3 0 0 1-2.4.2l-3.1-6.1 7-9-9 7-6.7-3.3a1.25 1.25 0 0 1 .2-2.3Z" fill="#fff"/>
+        </svg>
+        <h1>发布工作台</h1>
+      </div>
       <nav class="tabs" id="tabs" aria-label="按发布状态筛选"></nav>
       <div class="header-actions">
+        <button class="button upload-trigger" id="upload-open" type="button"><span data-icon="upload"></span><span>上传素材</span></button>
         <div class="login-picker">
           <button class="button primary" id="login-open" type="button" data-task="login" aria-expanded="false" aria-controls="login-options">登录发布页<span data-icon="down"></span></button>
           <div id="login-options" role="group" aria-label="选择登录平台和账号" hidden></div>
@@ -55,6 +67,124 @@
       <div id="works" aria-live="polite"><div class="empty">正在读取作品…</div></div>
     </section>
   </main>
+
+  <dialog class="details upload-dialog" id="upload-dialog" aria-labelledby="upload-title">
+    <div class="dialog-header">
+      <div><p class="dialog-state">上传至待发布池 · 自动登记台账</p><h2 id="upload-title">上传素材</h2></div>
+      <button class="close" id="upload-close" type="button" aria-label="关闭上传窗口"><span data-icon="close"></span></button>
+    </div>
+    <form class="upload-form" id="upload-form" novalidate>
+      <div class="upload-section">
+        <div class="upload-section-head">
+          <strong>视频成片 <em class="req">*</em></strong>
+          <small>支持 MP4 / MOV / MKV / WEBM，最大 2 GB</small>
+        </div>
+        <label class="dropzone" id="up-video-zone">
+          <input type="file" id="up-video" accept=".mp4,.mov,.m4v,.webm,.mkv,video/*" hidden>
+          <span data-icon="upload"></span>
+          <strong id="up-video-label">点击选择或拖拽视频成片到此处</strong>
+          <small id="up-video-meta">将自动归入「待发布」独立作品文件夹</small>
+        </label>
+      </div>
+
+      <div class="upload-section">
+        <div class="upload-section-head">
+          <strong>封面图片</strong>
+          <small>需严格符合 3:4 / 4:3 比例（JPG / PNG）</small>
+        </div>
+        <div class="upload-covers">
+          <label class="cover-drop" id="up-c34-zone">
+            <input type="file" id="up-cover34" accept="image/jpeg,image/png" hidden>
+            <img id="up-c34-preview" alt="" hidden>
+            <span class="cover-drop-empty" id="up-c34-empty">
+              <span data-icon="upload"></span>
+              <strong>3:4 竖封面</strong>
+              <small>建议 1080×1440</small>
+            </span>
+          </label>
+          <label class="cover-drop" id="up-c43-zone">
+            <input type="file" id="up-cover43" accept="image/jpeg,image/png" hidden>
+            <img id="up-c43-preview" alt="" hidden>
+            <span class="cover-drop-empty" id="up-c43-empty">
+              <span data-icon="upload"></span>
+              <strong>4:3 横封面（选填）</strong>
+              <small>建议 1440×1080</small>
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <div class="upload-section">
+        <div class="upload-section-head">
+          <strong>发布文案</strong>
+          <label class="text-button up-copy-file-btn">
+            <input type="file" id="up-copyfile" accept=".txt,.md,text/plain,text/markdown" hidden>
+            <span id="up-copyfile-label">导入文案文件 (.txt/.md)</span>
+          </label>
+        </div>
+        <label class="field">
+          <span>发布标题</span>
+          <input type="text" id="up-title-input" placeholder="例如：2026款车型深度体验，到底值不值得买？">
+        </label>
+        <div class="upload-two-col">
+          <label class="field">
+            <span>视频号短标题（选填）</span>
+            <input type="text" id="up-short-title" placeholder="6–16 字短标题">
+          </label>
+          <label class="field">
+            <span>目录名称（留空自动生成）</span>
+            <input type="text" id="up-folder" placeholder="自动按标题命名">
+          </label>
+        </div>
+        <label class="field">
+          <span>简介正文</span>
+          <textarea id="up-body" rows="4" placeholder="输入发布简介正文…"></textarea>
+        </label>
+        <label class="field">
+          <span class="field-row"><span>话题标签（建议 5 个，含 #3Q智能）</span><button type="button" class="mini-chip" id="up-add-brand-tag">+ #3Q智能</button></span>
+          <input type="text" id="up-tags" placeholder="#车型 #3Q智能 #新能源 #汽车评测 #硬核科普">
+        </label>
+        <label class="field">
+          <span>评论区问题 / 首评（选填）</span>
+          <input type="text" id="up-comment" placeholder="引导互动的置顶/首评问题">
+        </label>
+      </div>
+
+      <div class="upload-section">
+        <div class="upload-section-head">
+          <strong>发布账号与备注（选填）</strong>
+          <small>未勾选账号将记为「不发布」</small>
+        </div>
+        <div class="upload-accounts" id="up-douyin-list"></div>
+        <div class="upload-two-col">
+          <label class="field">
+            <span>指定微信视频号（选填）</span>
+            <input type="text" id="up-wechat" list="up-wechat-datalist" placeholder="留空表示不限定视频号">
+            <datalist id="up-wechat-datalist"></datalist>
+          </label>
+          <label class="field">
+            <span>台账备注（选填）</span>
+            <input type="text" id="up-note" placeholder="如版本说明、商用音乐提醒等">
+          </label>
+        </div>
+        <label class="declaration">
+          <input type="checkbox" id="up-skip-wechat">
+          <span>本次不发布到微信视频号</span>
+        </label>
+      </div>
+
+      <div class="upload-progress" id="up-progress" hidden>
+        <div class="progress-track"><div class="progress-bar" id="up-progress-bar"></div></div>
+        <small id="up-progress-text">准备上传…</small>
+      </div>
+      <p class="feedback" id="up-feedback" role="status"></p>
+      <div class="upload-footer">
+        <button type="button" class="button" id="up-reset">清空表单</button>
+        <button type="submit" class="button primary" id="up-submit">上传到待发布</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog class="details" id="batch-dialog" aria-labelledby="batch-title">
     <div class="dialog-header">
       <div><p class="dialog-state">平台定时发布 · 北京时间</p><h2 id="batch-title">批量发布</h2></div>

@@ -856,7 +856,7 @@ function buildPublishSection(entry, section = node("section","publish-panel")) {
 function friendlyError(error) {
   const text = error?.message || "";
   if (/请先关闭视频号发布页|未找到本机 Google Chrome/.test(text)) return text;
-  if (/已标记|已存在|限定发布|待补齐|定时格式|未找到指定|已有任务|封面与|图片损坏|需要 [34]:/.test(text)
+  if (/已标记|已存在|限定发布|待补齐|定时格式|未找到指定|已有任务|封面与|图片损坏|需要 [34]:|实际尺寸|请至少上传|视频格式不支持|作品目录|发布文案仅支持|上传内容超出|请填写有效/.test(text)
       && !/[A-Za-z]:\\|\n/.test(text)) return text.slice(0,110);
   return "操作未完成，请刷新后核对作品和账号。";
 }
@@ -1406,6 +1406,242 @@ if (sessionStorage.getItem(batchMarker)) {
   batchProgress("上次批量任务中断，请先核对 "+sessionStorage.getItem(batchMarker)+"。未自动重试。",true);
   sessionStorage.removeItem(batchMarker);
 }
+
+// 上传素材抽屉
+const uploadDialog = byId("upload-dialog");
+const uploadForm = byId("upload-form");
+let uploadBusy = false;
+const uploadState = { video: null, cover34: null, cover43: null, copyFile: null, urls: {} };
+
+function setUploadFeedback(text, kind = "") {
+  const el = byId("up-feedback");
+  el.textContent = text;
+  el.dataset.error = String(kind === "error");
+  el.dataset.ok = String(kind === "ok");
+}
+
+function revokePreview(key) {
+  if (uploadState.urls[key]) {
+    URL.revokeObjectURL(uploadState.urls[key]);
+    delete uploadState.urls[key];
+  }
+}
+
+function setVideoFile(file) {
+  uploadState.video = file || null;
+  const zone = byId("up-video-zone");
+  zone.classList.toggle("has-file", Boolean(file));
+  if (file) {
+    byId("up-video-label").textContent = file.name;
+    byId("up-video-meta").textContent = (file.size / 1048576).toFixed(1) + " MB · 点击或拖拽可替换";
+    const titleInput = byId("up-title-input");
+    if (!titleInput.value.trim()) {
+      titleInput.value = file.name.replace(/\.[^.]+$/, "").replace(/_/g, " ");
+    }
+  } else {
+    byId("up-video-label").textContent = "点击选择或拖拽视频成片到此处";
+    byId("up-video-meta").textContent = "将自动归入「待发布」独立作品文件夹";
+  }
+}
+
+function setCoverFile(slot, file) {
+  const key = "cover" + slot;
+  uploadState[key] = file || null;
+  revokePreview(key);
+  const zone = byId("up-c" + slot + "-zone");
+  const img = byId("up-c" + slot + "-preview");
+  const empty = byId("up-c" + slot + "-empty");
+  zone.classList.toggle("has-file", Boolean(file));
+  if (file) {
+    const url = URL.createObjectURL(file);
+    uploadState.urls[key] = url;
+    img.src = url;
+    img.hidden = false;
+    empty.hidden = true;
+  } else {
+    img.removeAttribute("src");
+    img.hidden = true;
+    empty.hidden = false;
+  }
+}
+
+function bindDropzone(zone, input, onFile) {
+  input.onchange = () => {
+    if (input.files?.[0]) onFile(input.files[0]);
+  };
+  for (const ev of ["dragenter", "dragover"]) {
+    zone.addEventListener(ev, event => {
+      event.preventDefault();
+      zone.classList.add("dragover");
+    });
+  }
+  for (const ev of ["dragleave", "drop"]) {
+    zone.addEventListener(ev, event => {
+      event.preventDefault();
+      zone.classList.remove("dragover");
+    });
+  }
+  zone.addEventListener("drop", event => {
+    const file = event.dataTransfer?.files?.[0];
+    if (file) onFile(file);
+  });
+}
+
+function populateUploadAccounts() {
+  const dyWrap = byId("up-douyin-list");
+  const dyAccounts = workbench?.douyin?.accounts || [];
+  if (dyAccounts.length) {
+    dyWrap.replaceChildren(...dyAccounts.map(acct => {
+      const label = node("label", "acct-toggle");
+      const box = node("input");
+      box.type = "checkbox";
+      box.value = acct.key;
+      box.checked = true;
+      label.append(box, node("span", "", acct.label));
+      return label;
+    }));
+  } else {
+    dyWrap.replaceChildren();
+  }
+  const wxList = byId("up-wechat-datalist");
+  wxList.replaceChildren(...(workbench?.accounts || []).map(name => {
+    const opt = node("option");
+    opt.value = name;
+    return opt;
+  }));
+}
+
+function resetUploadForm() {
+  uploadForm.reset();
+  setVideoFile(null);
+  setCoverFile("34", null);
+  setCoverFile("43", null);
+  uploadState.copyFile = null;
+  byId("up-copyfile-label").textContent = "导入文案文件 (.txt/.md)";
+  byId("up-wechat").disabled = false;
+  byId("up-progress").hidden = true;
+  byId("up-progress-bar").style.width = "0%";
+  setUploadFeedback("");
+  populateUploadAccounts();
+}
+
+bindDropzone(byId("up-video-zone"), byId("up-video"), setVideoFile);
+bindDropzone(byId("up-c34-zone"), byId("up-cover34"), file => setCoverFile("34", file));
+bindDropzone(byId("up-c43-zone"), byId("up-cover43"), file => setCoverFile("43", file));
+
+byId("up-copyfile").onchange = () => {
+  const file = byId("up-copyfile").files?.[0] || null;
+  uploadState.copyFile = file;
+  byId("up-copyfile-label").textContent = file ? "已选：" + file.name : "导入文案文件 (.txt/.md)";
+};
+
+byId("up-add-brand-tag").onclick = () => {
+  const input = byId("up-tags");
+  const cur = input.value.trim();
+  if (!/#3Q智能/i.test(cur)) {
+    input.value = cur ? cur + " #3Q智能" : "#3Q智能";
+  }
+  input.focus();
+};
+
+byId("up-skip-wechat").onchange = event => {
+  byId("up-wechat").disabled = event.target.checked;
+};
+
+byId("up-reset").onclick = () => {
+  if (!uploadBusy) resetUploadForm();
+};
+
+byId("upload-open").onclick = async () => {
+  if (uploadBusy) return;
+  if (!workbench) await fetchWorkbenchStatus();
+  populateUploadAccounts();
+  setUploadFeedback("");
+  if (!uploadDialog.open) uploadDialog.showModal();
+};
+
+byId("upload-close").onclick = () => {
+  if (!uploadBusy) uploadDialog.close();
+};
+
+uploadForm.onsubmit = async event => {
+  event.preventDefault();
+  if (uploadBusy) return;
+  if (!uploadState.video) {
+    setUploadFeedback("请先选择要上传的视频成片文件", "error");
+    return;
+  }
+  const form = new FormData();
+  form.append("video", uploadState.video, uploadState.video.name);
+  if (uploadState.cover34) form.append("cover34", uploadState.cover34, uploadState.cover34.name);
+  if (uploadState.cover43) form.append("cover43", uploadState.cover43, uploadState.cover43.name);
+  if (uploadState.copyFile) form.append("copyFile", uploadState.copyFile, uploadState.copyFile.name);
+
+  const fields = {
+    title: byId("up-title-input").value.trim(),
+    shortTitle: byId("up-short-title").value.trim(),
+    folder: byId("up-folder").value.trim(),
+    body: byId("up-body").value.trim(),
+    tags: byId("up-tags").value.trim(),
+    comment: byId("up-comment").value.trim(),
+    wechatAccount: byId("up-wechat").value.trim(),
+    note: byId("up-note").value.trim(),
+  };
+  for (const [k, v] of Object.entries(fields)) {
+    if (v) form.append(k, v);
+  }
+  if (byId("up-skip-wechat").checked) form.append("skipWechat", "1");
+  const dyBoxes = [...byId("up-douyin-list").querySelectorAll("input[type=checkbox]")];
+  if (dyBoxes.length) {
+    form.append("douyinAccounts", JSON.stringify(dyBoxes.filter(b => b.checked).map(b => b.value)));
+  }
+
+  uploadBusy = true;
+  byId("up-submit").disabled = true;
+  byId("up-reset").disabled = true;
+  byId("up-progress").hidden = false;
+  byId("up-progress-bar").style.width = "0%";
+  byId("up-progress-text").textContent = "正在上传素材…";
+  setUploadFeedback("");
+
+  try {
+    const result = await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/entry/upload");
+      xhr.upload.onprogress = ev => {
+        if (!ev.lengthComputable) return;
+        const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+        byId("up-progress-bar").style.width = pct + "%";
+        byId("up-progress-text").textContent =
+          `上传中 ${pct}%（${(ev.loaded / 1048576).toFixed(1)} / ${(ev.total / 1048576).toFixed(1)} MB）`;
+      };
+      xhr.onload = () => {
+        let data = {};
+        try { data = JSON.parse(xhr.responseText || "{}"); } catch {}
+        if (xhr.status >= 200 && xhr.status < 300 && data.ok) resolve(data);
+        else reject(new Error(data.error || "上传失败"));
+      };
+      xhr.onerror = () => reject(new Error("网络连接中断，上传失败"));
+      xhr.send(form);
+    });
+
+    byId("up-progress-bar").style.width = "100%";
+    byId("up-progress-text").textContent = "上传并登记完成";
+    await refresh();
+    resetUploadForm();
+    uploadDialog.close();
+    activeState = "待发布";
+    renderQueue();
+    const created = snapshot?.entries.find(e => e.id === result.entryId);
+    if (created) showDetails(created);
+  } catch (err) {
+    setUploadFeedback(friendlyError(err), "error");
+  } finally {
+    uploadBusy = false;
+    byId("up-submit").disabled = false;
+    byId("up-reset").disabled = false;
+  }
+};
 
 byId("batch-start").onclick = async()=>{
   if (!await fetchWorkbenchStatus()) return archiveFeedback("账号读取失败，请刷新后重试",true);

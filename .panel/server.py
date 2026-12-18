@@ -12,7 +12,7 @@ import secrets
 import shutil
 import subprocess
 from threading import Lock, Thread, Timer
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 import webbrowser
 
@@ -639,6 +639,7 @@ def get_snapshot(root):
         "requiredCovers": ["34"],
         "publishPageLogin": True,
         "wechatSwitch": True,
+        "uploadSupported": True,
         "counts": {state: sum(entry["state"] == state for entry in entries) for state in STATES},
         "ready": sum(entry["state"] == "待发布" and entry["ready"] for entry in entries),
         "entries": entries,
@@ -782,6 +783,321 @@ def prepare_workbench_batch(root, wb_dir, entry_id, account, schedule, run_id, v
 def powershell_exe():
     sys_ps = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
     return str(sys_ps) if sys_ps.is_file() else "powershell.exe"
+
+
+def _sanitize_filename(name, fallback="file"):
+    base = Path(str(name or "").replace("\\", "/")).name.strip()
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", base).strip(" .")
+    if not cleaned or cleaned in {".", ".."} or cleaned.startswith("."):
+        return fallback
+    return cleaned[:120]
+
+
+def _sanitize_folder_name(raw_name):
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f\r\n]+', "_", str(raw_name or "").strip())
+    cleaned = re.sub(r"\s+", "_", cleaned).strip(" ._")
+    if not cleaned or cleaned in {".", ".."}:
+        raise ValueError("请填写有效的作品目录名或标题")
+    return cleaned[:80]
+
+
+def _parse_content_disposition(header_value):
+    name = ""
+    filename = None
+    m_name = re.search(r'\bname="([^"]+)"', header_value)
+    if m_name:
+        name = m_name.group(1)
+    m_star = re.search(r"\bfilename\*\s*=\s*([^;\r\n]+)", header_value, re.IGNORECASE)
+    if m_star:
+        val = m_star.group(1).strip().strip('"')
+        if "''" in val:
+            _, encoded = val.split("''", 1)
+            filename = unquote(encoded)
+        else:
+            filename = unquote(val)
+    else:
+        m_file = re.search(r'\bfilename="([^"]*)"', header_value)
+        if m_file:
+            filename = m_file.group(1)
+    return name, filename
+
+
+def parse_multipart_stream(rfile, content_length, boundary, staging_dir):
+    """Stream multipart/form-data to staging_dir without buffering large video uploads in RAM."""
+    if not boundary or len(boundary) > 200:
+        raise ValueError("无效的上传边界标识")
+    max_total = 2 * 1024 * 1024 * 1024 + 64 * 1024 * 1024
+    if not 0 < content_length <= max_total:
+        raise ValueError("上传内容超出限制（最大 2 GB）")
+
+    boundary_bytes = boundary.encode("latin-1")
+    first_delim = b"--" + boundary_bytes
+    next_delim = b"\r\n--" + boundary_bytes
+    keep_tail = len(next_delim) + 4
+    chunk_size = 256 * 1024
+
+    remaining = content_length
+    buf = bytearray()
+
+    def read_more():
+        nonlocal remaining
+        if remaining <= 0:
+            return False
+        chunk = rfile.read(min(chunk_size, remaining))
+        if not chunk:
+            remaining = 0
+            return False
+        remaining -= len(chunk)
+        buf.extend(chunk)
+        return True
+
+    # Locate opening boundary
+    while len(buf) < len(first_delim) + 2 and read_more():
+        pass
+    start = buf.find(first_delim)
+    if start < 0:
+        raise ValueError("上传格式错误：未找到表单起始边界")
+    del buf[:start + len(first_delim)]
+
+    fields = {}
+    files = {}
+    file_limits = {
+        "video": 2 * 1024 * 1024 * 1024,
+        "cover34": 20 * 1024 * 1024,
+        "cover43": 20 * 1024 * 1024,
+        "copyFile": 512 * 1024,
+        "scopeFile": 256 * 1024,
+    }
+    part_index = 0
+
+    while True:
+        while len(buf) < 4 and read_more():
+            pass
+        if bytes(buf[:2]) == b"--":
+            break
+        if bytes(buf[:2]) == b"\r\n":
+            del buf[:2]
+        elif bytes(buf[:1]) == b"\n":
+            del buf[:1]
+        else:
+            raise ValueError("上传格式错误：边界分隔异常")
+
+        # Read part headers
+        while b"\r\n\r\n" not in buf:
+            if len(buf) > 32768:
+                raise ValueError("表单头部过长")
+            if not read_more():
+                raise ValueError("上传数据不完整")
+        hdr_end = buf.index(b"\r\n\r\n")
+        raw_hdr = bytes(buf[:hdr_end]).decode("utf-8", errors="replace")
+        del buf[:hdr_end + 4]
+
+        disp = ""
+        for line in raw_hdr.split("\r\n"):
+            if line.lower().startswith("content-disposition:"):
+                disp = line.split(":", 1)[1].strip()
+                break
+        part_name, filename = _parse_content_disposition(disp)
+        part_index += 1
+
+        is_file = filename is not None and part_name in file_limits
+        out_stream = None
+        out_path = None
+        mem_data = bytearray()
+        written = 0
+        limit = file_limits.get(part_name, 512 * 1024)
+
+        if is_file and filename:
+            safe_name = _sanitize_filename(filename, f"upload_{part_index}")
+            out_path = staging_dir / f"part_{part_index}_{safe_name}"
+            out_stream = out_path.open("wb")
+
+        try:
+            while True:
+                idx = buf.find(next_delim)
+                if idx >= 0:
+                    piece = bytes(buf[:idx])
+                    del buf[:idx + len(next_delim)]
+                    written += len(piece)
+                    if written > limit:
+                        raise ValueError(f"字段「{part_name}」超出大小限制")
+                    if out_stream is not None:
+                        out_stream.write(piece)
+                    elif filename is None:
+                        mem_data.extend(piece)
+                    break
+
+                if len(buf) > keep_tail:
+                    flush_len = len(buf) - keep_tail
+                    piece = bytes(buf[:flush_len])
+                    del buf[:flush_len]
+                    written += len(piece)
+                    if written > limit:
+                        raise ValueError(f"字段「{part_name}」超出大小限制")
+                    if out_stream is not None:
+                        out_stream.write(piece)
+                    elif filename is None:
+                        mem_data.extend(piece)
+
+                if not read_more():
+                    raise ValueError("上传数据中断，未检测到结束边界")
+        finally:
+            if out_stream is not None:
+                out_stream.close()
+
+        if is_file and out_path is not None and written > 0:
+            files[part_name] = {"path": out_path, "filename": filename, "size": written}
+        elif filename is None and part_name:
+            fields[part_name] = bytes(mem_data).decode("utf-8-sig", errors="replace")
+
+    return fields, files
+
+
+def _build_copy_text_from_fields(fields):
+    raw_copy = (fields.get("copyText") or "").strip()
+    if raw_copy:
+        return raw_copy + "\n"
+    title = (fields.get("title") or "").strip()
+    short_title = (fields.get("shortTitle") or "").strip()
+    body = (fields.get("body") or "").strip()
+    comment = (fields.get("comment") or "").strip()
+    tags = (fields.get("tags") or "").strip()
+    if not any((title, short_title, body, comment, tags)):
+        return ""
+    blocks = []
+    if title:
+        blocks.append(f"发布标题\n{title}")
+    if short_title:
+        blocks.append(f"视频号短标题\n{short_title}")
+    if body:
+        blocks.append(f"简介\n{body}")
+    if comment:
+        blocks.append(f"评论区问题\n{comment}")
+    if tags:
+        formatted_tags = " ".join(t if t.startswith("#") else f"#{t}" for t in tags.split() if t.strip())
+        blocks.append(f"话题\n{formatted_tags}")
+    return "\n\n".join(blocks) + "\n"
+
+
+def _decode_uploaded_text(path):
+    raw = path.read_bytes()
+    for enc in ("utf-8-sig", "gb18030"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+def create_entry_from_upload(root, fields, files, staging_dir):
+    """Validate uploaded video/covers/copy and atomically commit into 待发布/ and 发布管理.md."""
+    video_info = files.get("video")
+    if not video_info:
+        raise ValueError("请至少上传一个视频成片文件（mp4 / mov / m4v / webm / mkv）")
+    video_name = _sanitize_filename(video_info["filename"], "成片.mp4")
+    if Path(video_name).suffix.lower() not in VIDEO_TYPES:
+        raise ValueError("视频格式不支持，请上传 mp4、mov、m4v、webm 或 mkv 文件")
+
+    copy_text = ""
+    copy_ext = ".txt"
+    if "copyFile" in files:
+        cf_name = files["copyFile"]["filename"]
+        ext = Path(cf_name).suffix.lower()
+        if ext not in {".txt", ".md"}:
+            raise ValueError("发布文案仅支持 .txt 或 .md 文件")
+        copy_ext = ext
+        copy_text = _decode_uploaded_text(files["copyFile"]["path"]).strip()
+        if copy_text:
+            copy_text += "\n"
+    else:
+        copy_text = _build_copy_text_from_fields(fields)
+
+    scope_text = ""
+    if "scopeFile" in files:
+        if Path(files["scopeFile"]["filename"]).suffix.lower() not in {".txt", ".md"}:
+            raise ValueError("发布范围仅支持 .txt 或 .md 文件")
+        scope_text = _decode_uploaded_text(files["scopeFile"]["path"]).strip()
+    elif (fields.get("scope") or "").strip():
+        scope_text = fields["scope"].strip()
+
+    parsed = parse_copy(copy_text, Path(video_name).stem) if copy_text else None
+    raw_title = (fields.get("title") or "").strip() or (parsed["title"] if parsed else "") or Path(video_name).stem
+    folder_name = _sanitize_folder_name((fields.get("folder") or "").strip() or raw_title)
+
+    for state in STATES:
+        if (root / state / folder_name).exists():
+            raise ValueError(f"作品目录「{folder_name}」已存在于「{state}」，请更换目录名以免覆盖")
+
+    target_stage = staging_dir / "ready"
+    target_stage.mkdir(parents=True, exist_ok=True)
+
+    shutil.move(str(video_info["path"]), str(target_stage / video_name))
+
+    if "cover34" in files:
+        import_cover(target_stage, "34", files["cover34"]["path"].read_bytes())
+    if "cover43" in files:
+        import_cover(target_stage, "43", files["cover43"]["path"].read_bytes())
+
+    if copy_text:
+        (target_stage / f"发布文案{copy_ext}").write_text(copy_text, encoding="utf-8")
+    if scope_text:
+        (target_stage / "发布范围.txt").write_text(scope_text + "\n", encoding="utf-8")
+
+    pending_dir = root / "待发布"
+    pending_dir.mkdir(parents=True, exist_ok=True)
+    final_dir = (pending_dir / folder_name).resolve()
+    if not final_dir.is_relative_to(pending_dir.resolve()):
+        raise ValueError("无效的目标目录")
+    if final_dir.exists():
+        raise ValueError(f"待发布中已存在「{folder_name}」")
+    shutil.move(str(target_stage), str(final_dir))
+
+    # Build initial ledger statuses
+    updates = {}
+    dy_raw = (fields.get("douyinAccounts") or "").strip()
+    if dy_raw:
+        try:
+            parsed_dy = json.loads(dy_raw)
+            selected_dy = set(parsed_dy) if isinstance(parsed_dy, list) else {dy_raw}
+        except ValueError:
+            selected_dy = {x.strip() for x in dy_raw.split(",") if x.strip()}
+        for key, info in DOUYIN_ACCOUNTS.items():
+            label = info["label"]
+            updates[label] = "未提交" if (key in selected_dy or label in selected_dy) else "不发布"
+    else:
+        for info in DOUYIN_ACCOUNTS.values():
+            label = info["label"]
+            updates[label] = "不发布" if (scope_text and f"{label} 不发布" in scope_text) else "未提交"
+
+    skip_wechat = (fields.get("skipWechat") or "").strip().lower() in {"1", "true", "yes", "on"}
+    wechat_acct = (fields.get("wechatAccount") or "").strip() or extract_wechat_account(scope_text, "")
+    if skip_wechat or (scope_text and "微信视频号 不发布" in scope_text):
+        updates["微信视频号"] = "不发布"
+    elif wechat_acct:
+        updates["微信视频号"] = f"{wechat_acct} 未提交"
+    else:
+        updates["微信视频号"] = "未提交"
+
+    note = (fields.get("note") or "").strip()
+    if note:
+        updates["备注"] = note
+
+    ledger_path = root / "发布管理.md"
+    if ledger_path.is_file():
+        update_ledger_row(root, folder_name, updates=updates, new_state="待发布", title=raw_title)
+
+    rows, _ = read_ledger(root) if ledger_path.is_file() else ({}, [])
+    entry = collect_entry(root, "待发布", folder_name, folder_name, final_dir.iterdir(), rows.get(folder_name, {}))
+    return {
+        "ok": True,
+        "entryId": f"待发布/{folder_name}",
+        "folder": folder_name,
+        "title": raw_title,
+        "ready": bool(entry and entry["ready"]),
+        "missing": entry["missing"] if entry else [],
+        "warnings": entry["parsedCopy"]["warnings"] if entry else [],
+        "entry": entry,
+    }
 
 
 def _sync_ledger_after_run(root, rec, log_text):
@@ -1404,6 +1720,25 @@ class Panel(BaseHTTPRequestHandler):
             return
         url = urlsplit(self.path)
         try:
+            if url.path == "/api/entry/upload":
+                if self.headers.get_content_type() != "multipart/form-data":
+                    raise ValueError("上传素材请使用 multipart/form-data 请求")
+                boundary = self.headers.get_param("boundary")
+                if isinstance(boundary, tuple):
+                    boundary = boundary[2]
+                length = int(self.headers.get("Content-Length") or "0")
+                pending_dir = self.server.pool / "待发布"
+                pending_dir.mkdir(parents=True, exist_ok=True)
+                staging_dir = pending_dir / f".upload-{secrets.token_hex(6)}"
+                staging_dir.mkdir(parents=True, exist_ok=True)
+                try:
+                    fields, files = parse_multipart_stream(self.rfile, length, boundary, staging_dir)
+                    result = create_entry_from_upload(self.server.pool, fields, files, staging_dir)
+                finally:
+                    shutil.rmtree(staging_dir, ignore_errors=True)
+                self.reply_json(201, result)
+                return
+
             if url.path == "/api/entry/cover":
                 if self.headers.get_content_type() not in ("image/png", "image/jpeg"):
                     raise ValueError("请选择 JPG 或 PNG 封面")
