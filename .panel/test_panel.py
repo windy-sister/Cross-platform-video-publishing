@@ -317,6 +317,8 @@ class LedgerAndGuardTests(ExampleAccountTests):
             args = launch.call_args.args[0]
             self.assertEqual(args[-1], "https://channels.weixin.qq.com/platform/post/create")
             self.assertIn("--user-data-dir=" + str(wb / ".browser" / "persist-sph-5"), args)
+            self.assertIn("--no-proxy-server", args)
+            self.assertIn("--host-resolver-rules=MAP localhost.weixin.qq.com 127.0.0.1", args)
             for url in (path, "/api/workbench/publish"):
                 with self.assertRaises(HTTPError) as caught:
                     post(url, {})

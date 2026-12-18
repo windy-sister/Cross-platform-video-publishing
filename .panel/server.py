@@ -1190,6 +1190,9 @@ def open_wechat_publish_page(wb_dir, switching=False):
         profile = wb_dir / ".browser" / "persist-sph-5"
         WECHAT_LOGIN_PROC = subprocess.Popen([
             chrome, f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
+            "--no-proxy-server",
+            "--host-resolver-rules=MAP localhost.weixin.qq.com 127.0.0.1",
+            "--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets,PrivateNetworkAccessRespectPreflightResults",
             "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0",
             "--disable-background-mode", "--new-window",
             "https://channels.weixin.qq.com/platform" if switching else WECHAT_PUBLISH_URL,
