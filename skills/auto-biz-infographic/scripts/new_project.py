@@ -9,7 +9,7 @@ SKILL_DIR = Path(__file__).resolve().parent.parent
 TEMPLATE_DIR = SKILL_DIR / "template"
 DEFAULT_SHARED_CANDIDATES = [
     os.environ.get("REMOTION_SHARED_MODULES", ""),
-    r"d:\skill开发\02_商业复盘_Remotion\Fangchengbao_Tai7_BizReview\node_modules",
+    r".\02_商业复盘_Remotion\Fangchengbao_Tai7_BizReview\node_modules",
 ]
 
 

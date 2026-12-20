@@ -37,13 +37,18 @@ def align(path,phrases):
     gain=float(np.clip(.135/np.sqrt(np.mean(energy[active]**2)),.62,1.85))
     return len(x)/rate,limits+[last],round(gain,3)
 
-def cover_check(path):
+def cover_check(path, expected=None):
     from PIL import Image
     with Image.open(path) as im:
         w,h=im.size
         im.verify()
-    if w*4!=h*3:raise ValueError(f'封面为 {w}×{h}，需要 3:4')
-    print(f'封面比例通过 {w}×{h}。文字、车型和运动方向请看图核对。')
+    with Image.open(path) as im:
+        if im.getexif().get(274) in (5,6,7,8): w,h=h,w
+        im.load()
+    ratio='3:4' if w*4==h*3 else '4:3' if w*3==h*4 else None
+    if not ratio or (expected and ratio!=expected):
+        raise ValueError(f"{path.name} 为 {w}×{h}，需要 {expected or '3:4 或 4:3'}")
+    print(f'{path.name} 通过校验，{ratio}，{w}×{h}。文字、车型和运动方向请看图核对。')
 
 def compile_draft(d,root,mode):
     car=d['car'].strip()
@@ -129,17 +134,23 @@ def compile_draft(d,root,mode):
         info=d.get('credit','')
         write(root/'发布文案.txt',f'发布标题\n{title}\n\n视频号短标题\n{short}\n\n简介\n'+d['intro']+('\n\n'+info if info else '')+'\n\n抖音话题\n'+' '.join('#'+t for t in tags)+'\n')
         cap='、'.join('「'+s+'」' for s in [car,*d['cover']])
-        write(root/'封面提示词.txt','用核验过的该车型实车图作参考，独立 3:4 竖版汽车封面，单车，保持车身比例、灯组和车型特征。'+d.get('art','')+
+        common=('用核验过的车型图作参考，单车，保持车身比例、灯组和车型特征。'+d.get('art','')+
               '顶部按顺序准确排字 '+cap+'。粗体高反差，强调一处，文字离边缘留空，主体完整。右下角清晰小字「画面为AI示意」。'+
               ('若车牌可见，只写「'+d['plate']+'」。' if d.get('plate') else '')+'不要额外标语和箭头。\n')
+        write(root/'封面提示词.txt','独立 3:4 竖版。上方放标题，下方保留完整车辆。\n'+common+
+              '\n独立 4:3 横版。标题靠左上，车身横贯下半幅，画面留边。与竖版同车同色，按横幅重新构图。\n'+common)
         write(root/'来源.txt','\n'.join(d.get('sources',[]))+'\n')
 if __name__=='__main__':
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument('mode',choices=['plan','preview','align','cover'])
     cli.add_argument('input',type=Path)
+    cli.add_argument('landscape',type=Path,nargs='?',help='cover 模式第二个文件为 4:3 横封面')
     args=cli.parse_args()
+    if args.landscape and args.mode!='cover':cli.error('仅 cover 可传两张图')
     try:
-        if args.mode=='cover':cover_check(args.input)
+        if args.mode=='cover':
+            cover_check(args.input,'3:4' if args.landscape else None)
+            if args.landscape:cover_check(args.landscape,'4:3')
         else:compile_draft(json.loads(args.input.read_text(encoding='utf-8-sig')),args.input.resolve().parent,args.mode)
     except (KeyError,ValueError,OSError,wave.Error) as exc:sys.exit('请检查输入 '+str(exc))
 

@@ -1,6 +1,6 @@
 # 共享素材库接入
 
-以用户提供的「新素材库」根目录为准。本次 Windows 路径为 `Z:/公共素材/新素材库`，其他机器先定位当前可读的映射。先读库根 `AGENTS.md`，再读 `管理数据/规范/ai-material-library/SKILL.md` 以及 `references/检索规则.md`、`references/Skill素材方案.md`。在本地工作区生成剪辑与交付文件。
+以用户提供的「新素材库」根目录为准。本次 Windows 路径为 `./素材库/新素材库`，其他机器先定位当前可读的映射。先读库根 `AGENTS.md`，再读 `管理数据/规范/ai-material-library/SKILL.md` 以及 `references/检索规则.md`、`references/Skill素材方案.md`。在本地工作区生成剪辑与交付文件。
 
 ## 文案与风格
 

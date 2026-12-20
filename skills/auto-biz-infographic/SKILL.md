@@ -1,6 +1,6 @@
 ---
 name: auto-biz-infographic
-description: 用 Remotion（React + SVG，60fps）制作深藏青×荧光黄绿×珊瑚橙风格的汽车商业复盘、车型爆款拆解与市场反转分析竖屏信息图短视频。沉淀自「吉利星愿连下三刀」「小米 YU7 硬刚 Model Y」「方程豹钛7」等实战成片，内置 10 大类共 50 套无框显示框架（支持跨期轮换零雷同）、Dim-to-Ignite 暗态点亮状态机、可部署品牌配置、Fish Audio drama-3 冷静分析配音与广播级微音效混音脚本、3:4 斜切海报封面生成器及一键 Remotion 工程脚手架。纯机械原理写实解说请用 3q-fx-video，纯实拍剪辑请用 ugc-auto-video。
+description: 用 Remotion（React + SVG，60fps）制作深藏青×荧光黄绿×珊瑚橙风格的汽车商业复盘、车型爆款拆解与市场反转分析竖屏信息图短视频。沉淀自「吉利星愿连下三刀」「小米 YU7 硬刚 Model Y」「方程豹钛7」等实战成片，内置 10 大类共 50 套无框显示框架（支持跨期轮换零雷同）、Dim-to-Ignite 暗态点亮状态机、可部署品牌配置、Fish Audio drama-3 冷静分析配音与广播级微音效混音脚本、3:4 斜切海报封面生成器及一键 Remotion 工程脚手架。纯机械原理写实解说请用 3d-car-explain，纯实拍剪辑请用 ugc-auto-video。
 ---
 
 # 汽车商业复盘信息图短视频（Remotion 60fps）
@@ -31,9 +31,9 @@ description: 用 Remotion（React + SVG，60fps）制作深藏青×荧光黄绿�
 > 注意：PowerShell 禁止直接执行 `.ps1` 时，统一使用 `npm.cmd` / `node_modules\.bin\remotion.cmd`；Python 统一调用本机 Python 3.12。
 
 ```powershell
-$PY = "C:\Program Files\Python312\python.exe"
-$S  = "d:\skill开发\.agents\skills\auto-biz-infographic\scripts"
-$P  = "d:\skill开发\02_商业复盘_Remotion\<车型_商业复盘>"
+$PY = "python"
+$S  = ".\skills\auto-biz-infographic\scripts"
+$P  = ".\02_商业复盘_Remotion\<车型_商业复盘>"
 
 # 1. 一键初始化 Remotion 商业复盘工程（自动探测复用本机共享 node_modules，或用 npm.cmd install）
 & $PY "$S\new_project.py" "$P" --brand "3Q智能" --title "车型商业复盘"

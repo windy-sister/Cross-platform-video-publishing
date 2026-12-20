@@ -6,9 +6,9 @@
 
 ## 阶段 2：一键初始化 Remotion 工程
 ```powershell
-$PY = "C:\Program Files\Python312\python.exe"
-$S  = "d:\skill开发\.agents\skills\auto-biz-infographic\scripts"
-$P  = "d:\skill开发\02_商业复盘_Remotion\<项目目录名>"
+$PY = "python"
+$S  = ".\skills\auto-biz-infographic\scripts"
+$P  = ".\02_商业复盘_Remotion\<项目目录名>"
 & $PY "$S\new_project.py" "$P" --brand "3Q智能" --title "<视频标题>"
 ```
 - 脚本自动复制 `template/`（含 50 套无框显示框架 + 升级版 `MotionShell.jsx`），写入 `project.config.json`。
