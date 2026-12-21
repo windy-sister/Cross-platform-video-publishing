@@ -83,6 +83,13 @@ class CopyParserTests(unittest.TestCase):
         bad = server.parse_copy(f"发布标题\n{bad_title}\n\n简介\n正文。\n\n话题\n#1 #2 #3 #4 #3Q智能\n")
         self.assertTrue(any("小于 30 字" in w for w in bad["warnings"]))
 
+    def test_brand_tag_accepts_3q_or_3q_zhineng(self):
+        for brand in ("#3Q", "#3q", "#3Q智能"):
+            parsed = server.parse_copy(f"发布标题\n合规测试标题\n\n简介\n正文。\n\n话题\n#汽车 #科普 #实测 #新能源 {brand}\n")
+            self.assertEqual(parsed["warnings"], [], f"{brand} should satisfy brand tag check")
+        missing = server.parse_copy("发布标题\n合规测试标题\n\n简介\n正文。\n\n话题\n#汽车 #科普 #实测 #新能源 #评测\n")
+        self.assertTrue(any("#3Q 或 #3Q智能" in w for w in missing["warnings"]))
+
     def test_all_pool_copy_files_parse_cleanly(self):
         checked = 0
         for state in server.STATES:

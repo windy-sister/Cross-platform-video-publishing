@@ -1564,14 +1564,17 @@ byId("up-copyfile").onchange = () => {
   byId("up-copyfile-label").textContent = file ? "已选：" + file.name : "导入文案文件 (.txt/.md)";
 };
 
-byId("up-add-brand-tag").onclick = () => {
+function appendBrandTag(tag) {
   const input = byId("up-tags");
   const cur = input.value.trim();
-  if (!/#3Q智能/i.test(cur)) {
-    input.value = cur ? cur + " #3Q智能" : "#3Q智能";
+  const tokens = cur ? cur.split(/\s+/) : [];
+  if (!tokens.some(t => t.toLowerCase() === tag.toLowerCase())) {
+    input.value = cur ? cur + " " + tag : tag;
   }
   input.focus();
-};
+}
+byId("up-add-3q-tag").onclick = () => appendBrandTag("#3Q");
+byId("up-add-brand-tag").onclick = () => appendBrandTag("#3Q智能");
 
 byId("up-skip-wechat").onchange = event => {
   byId("up-wechat").disabled = event.target.checked;

@@ -288,6 +288,7 @@ body:has(.details[open]) {overflow:hidden}
 .field :is(select,input,textarea):focus,.publish-field select:focus {border-color:var(--blue);box-shadow:0 0 0 3px #295cff1a;outline:none}
 .field textarea {resize:vertical}
 .field-row {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.chip-group {display:inline-flex;align-items:center;gap:6px}
 .mini-chip {
   padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600;
   background:#e8f6ee;color:#127549;border:1px solid #b8e6cd;transition:background .15s;

@@ -40,6 +40,7 @@ MAX_TITLE_LEN = 29
 UPLOAD_TITLE_MIN = 8
 UPLOAD_TITLE_MAX = 16
 UPLOAD_BODY_MAX = 55
+BRAND_TAGS = ("3q", "3q智能")
 POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self'; "
     "img-src 'self' data:; media-src 'self'; connect-src 'self'; "
@@ -255,8 +256,8 @@ def parse_copy(raw_copy, fallback_title=""):
         warnings.append("未识别到简介正文")
     if len(tags) < 5:
         warnings.append(f"话题不足 5 个（当前 {len(tags)} 个）")
-    if tags and not any(t.lower() == "3q智能" for t in tags):
-        warnings.append("话题中缺少必带标签 #3Q智能")
+    if tags and not any(t.lower() in BRAND_TAGS for t in tags):
+        warnings.append("话题中缺少必带标签 #3Q 或 #3Q智能")
     for pattern, msg in LEAKAGE_PATTERNS:
         if pattern.search(body):
             warnings.append(msg)
