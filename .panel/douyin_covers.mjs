@@ -326,11 +326,29 @@ export async function applyCovers(page, covers, log, timeout = 18000) {
     check.saved = await waitForPreview(check.root, check.before, check.key, timeout, check.title + ' 发布页未确认');
     log('发布页已更新 · ' + check.title);
   }
+  const stripQuery = src => /^https?:\/\//i.test(src) ? src.split('?')[0] : src;
+  const matchesSaved = (check, current) => {
+    if (current.some(src => check.saved.includes(src))) return true;
+    const savedCdn = check.saved.filter(s => /^https?:\/\//i.test(s)).map(stripQuery);
+    if (savedCdn.length && current.some(src => /^https?:\/\//i.test(src) && savedCdn.includes(stripQuery(src)))) return true;
+    const beforeCdn = check.before.map(stripQuery);
+    if (check.saved.length && check.saved.every(s => s.startsWith('blob:')) &&
+        current.some(src => /^https?:\/\//i.test(src) && !check.before.includes(src) && !beforeCdn.includes(stripQuery(src)))) {
+      return true;
+    }
+    return false;
+  };
   return async () => {
     if (await dialog.isVisible()) throw new Error('请先完成封面编辑');
     for (const check of checks) {
-      const current = await preview(check.root,check.key);
-      if (!current.some(src => check.saved.includes(src))) {
+      let ok = false;
+      const deadline = Date.now() + 2500;
+      while (Date.now() < deadline) {
+        const current = await preview(check.root, check.key);
+        if (matchesSaved(check, current)) { ok = true; break; }
+        await delay(250);
+      }
+      if (!ok) {
         throw new Error(check.title + ' 预览发生变化，请人工核对');
       }
     }

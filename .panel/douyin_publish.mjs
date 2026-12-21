@@ -32,7 +32,7 @@ export function readWorkResults(page) {
       [...root.querySelectorAll('[aria-busy=true],[role=progressbar],.semi-spin-spinning')]
       .some(el=>visible(el) && !el.closest('[class*="load-more-"]'));
     if (error || busy || lines.some(s=>/^搜索中[.…]*$/.test(s))) return {state:error?'error':'busy',titles:[]};
-    const empty=lines.find(s=>/^(?:暂(?:时)?无(?:相关|符合条件的|匹配的)?(?:内容|数据|作品|视频|搜索结果)|(?:没有|暂?未)(?:搜索到|搜到|找到|查询到)(?:相关|符合条件的|匹配的)?(?:内容|数据|作品|视频|搜索结果)|无相关作品|无搜索结果|共\s*0\s*(?:条|个)(?:作品|视频)?)[。！!…]*$/.test(s));
+    const empty=lines.find(s=>/^(?:暂(?:时)?无(?:[“"「『].+[”"」』])?(?:相关|符合条件的|匹配的)?(?:内容|数据|作品|视频|搜索结果)|没有[“"「『].+[”"」』]相关(?:内容|数据|作品|视频|结果)|(?:没有|暂?未)(?:搜索到|搜到|找到|查询到)(?:相关|符合条件的|匹配的)?(?:内容|数据|作品|视频|搜索结果)|无相关作品|无搜索结果|共\s*0\s*(?:条|个)(?:作品|视频)?)[。！!…]*$/.test(s));
     if (cards.length) {
       if (titles.some(t=>!t) || empty) return {state:'incomplete',titles};
       if (!end && footers.length===1) return {state:'more',titles};
@@ -81,10 +81,22 @@ export async function checkDuplicate(page,title,{timeout=16000,settle=1500,verif
     await delay(200);
   }
   if (!input || !onManage()) throw new Error('作品管理页未找到唯一可用的作品搜索框，无法查重');
-  const oldKey=(await input.inputValue({timeout:1200})).trim();
-  const before=await readWorkResults(page);
-  await input.fill(key,{timeout:3000});
-  await input.press('Enter',{timeout:3000});
+  const actionTimeout=Math.min(10000,Math.max(4000,timeout));
+  let oldKey='', before={state:'unknown',titles:[]};
+  for (let attempt=0;attempt<2;attempt++) {
+    try {
+      const target=attempt ? await field() : input;
+      if (!target || !onManage()) throw new Error('作品管理页未找到唯一可用的作品搜索框，无法查重');
+      oldKey=(await target.inputValue({timeout:2500})).trim();
+      before=await readWorkResults(page);
+      await target.fill(key,{timeout:actionTimeout});
+      await target.press('Enter',{timeout:actionTimeout,noWaitAfter:true});
+      break;
+    } catch (err) {
+      if (attempt===1 || !onManage() || !/Timeout|navigation|detached/i.test(err.message||'')) throw err;
+      await delay(800);
+    }
+  }
   await delay(settle);
   const deadline=Date.now()+timeout;
   let previous=null, lastState='', lastPage=[], scanned=0;

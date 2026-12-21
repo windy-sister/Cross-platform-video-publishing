@@ -107,6 +107,9 @@ async function launchChrome(chromeExe, profileDir, startUrl, loginOnly = false) 
       }
       if (!target?.webSocketDebuggerUrl) throw new Error('未能打开抖音作品管理页面');
       existing.cdp = await createCdpClient(target.webSocketDebuggerUrl);
+      await existing.cdp.send('Page.enable').catch(() => {});
+      await existing.cdp.send('Runtime.enable').catch(() => {});
+      await existing.cdp.send('DOM.enable').catch(() => {});
     } else if (loginOnly) {
       await existing.cdp.send('Page.bringToFront');
     }
@@ -439,18 +442,29 @@ async function cmdPublish(jobPath) {
       log(`正在设置定时发布：${schedule}…`);
       if (!await clickByText(cdp, ['定时发布'], true)) throw new Error('未找到定时发布选项，停止提交');
       await sleep(600);
-      await cdp.evalJs(`(() => {
-        const input = document.querySelector('input[placeholder*="日期和时间"]');
-        if (!input) return null;
-        input.focus();
-        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-        setter.call(input, ${JSON.stringify(schedule)});
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
-        return input.value;
-      })()`);
+      const timeInput = page.locator('input[placeholder*="日期和时间"]').filter({visible:true});
+      if (await timeInput.count() === 1) {
+        await timeInput.click({timeout: 3000}).catch(() => {});
+        await timeInput.fill(schedule, {timeout: 3000}).catch(() => {});
+        await timeInput.press('Enter', {timeout: 3000}).catch(() => {});
+      }
+      const curVal = await timeInput.count() === 1 ? (await timeInput.inputValue().catch(() => '')) : '';
+      if (!curVal.startsWith(schedule)) {
+        await cdp.evalJs(`(() => {
+          const input = document.querySelector('input[placeholder*="日期和时间"]');
+          if (!input) return null;
+          input.focus();
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          setter.call(input, ${JSON.stringify(schedule)});
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+          return input.value;
+        })()`);
+      }
       await sleep(600);
+      const readback = await timeInput.count() === 1 ? (await timeInput.inputValue().catch(() => '')) : '';
+      log(`定时表单读回值：${readback || '(未读到)'}`);
     }
 
     // 10. 点击发布按钮

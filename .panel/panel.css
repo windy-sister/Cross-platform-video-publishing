@@ -36,7 +36,7 @@ a {text-decoration:none;color:inherit}
   border-bottom:1px solid #e1e6f0cc;
   box-shadow:0 1px 12px #12244a08;
 }
-.topbar .container,.brand,.queue-heading,.row-actions,.filters,.tabs,.drawer-tabs,.publish-actions,.dialog-header,.button,.declaration,#wb-banner {display:flex;align-items:center;gap:12px}
+.topbar .container,.brand,.queue-heading,.row-actions,.filters,.tabs,.drawer-tabs,.publish-actions,.dialog-header,.button,.declaration,.upload-check,#wb-banner {display:flex;align-items:center;gap:12px}
 .topbar .container {height:var(--bar-height)}
 .brand {gap:11px;flex:none}
 .brand-mark {border-radius:10px;box-shadow:0 4px 14px #305bff38;flex:none}
@@ -294,8 +294,8 @@ body:has(.details[open]) {overflow:hidden}
 }
 .mini-chip:hover {background:#d5f0e2}
 
-.declaration {gap:7px;color:#525f77;font-size:13px;cursor:pointer}
-.declaration input {margin:0;accent-color:var(--blue);width:16px;height:16px}
+.declaration,.upload-check {gap:7px;color:#525f77;font-size:13px;cursor:pointer}
+.declaration input,.upload-check input {margin:0;accent-color:var(--blue);width:16px;height:16px}
 .publish-actions {margin-top:24px;justify-content:end}
 .publish-actions .primary {margin-left:auto;min-width:116px;min-height:40px;font-size:14px}
 .feedback {display:block;font-size:13px;margin-top:10px;color:#526382;overflow-wrap:anywhere}

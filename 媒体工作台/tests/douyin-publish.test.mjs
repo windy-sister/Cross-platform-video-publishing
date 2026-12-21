@@ -70,6 +70,8 @@ test('抖音新版作品管理 · 五条非同名结果、分页、重复作品�
   assert.equal(found.scanned,5);
   await setup('<div>暂无相关作品</div>');
   assert.equal((await checkDuplicate(page,title,opts)).count,0);
+  await setup('<div>没有“'+title.slice(0,12)+'”相关作品</div>');
+  assert.equal((await checkDuplicate(page,title,opts)).count,0);
   await setup('<div>加载中...</div>'+list(related));
   await page.evaluate(next=>{
     document.querySelector('input').addEventListener('keydown',e=>{

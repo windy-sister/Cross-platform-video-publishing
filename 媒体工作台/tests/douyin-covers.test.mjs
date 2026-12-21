@@ -181,6 +181,10 @@ test('抖音双封面验证，不访问抖音或提交作品', async t => {
   assert.deepEqual(await page.evaluate(()=>window.used),[['34','34.png'],['43','43.png']]);
   assert.deepEqual(await page.locator('#unrelated,#reference').evaluateAll(inputs=>inputs.map(el=>el.files.length)),[0,0]);
   await verify();
+  // 模拟抖音将临时 blob: 预览升级为正式 CDN URL（仍保持 3:4 比例）
+  await page.route('https://cdn.example.test/cover34.png*', r => r.fulfill({contentType:'image/png', body:files[0].file.buffer}));
+  await page.locator('#outer').evaluate(img => { img.src = 'https://cdn.example.test/cover34.png?sig=1'; });
+  await verify();
   await page.locator('#outer').evaluate(img=>img.parentElement.setAttribute('aria-hidden','true'));
   await assert.rejects(verify,/预览发生变化/);
   await page.locator('#outer').evaluate(img=>img.parentElement.removeAttribute('aria-hidden'));
