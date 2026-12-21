@@ -496,9 +496,9 @@ class LedgerAndGuardTests(ExampleAccountTests):
         status, res = post_upload(
             {
                 "folder": "新车_上传测试",
-                "title": "新车上传测试标题",
-                "shortTitle": "新车测试",
-                "body": "这是通过上传接口提交的正文。",
+                "title": "新车上传测试标题！",
+                "shortTitle": "新车上传短标题！",
+                "body": "这是通过上传接口提交的精简正文，控制在55个字符以内。",
                 "tags": "#新车 #3Q智能 #评测 #科普 #实测",
                 "comment": "你怎么看这款车？",
                 "wechatAccount": "示例频道",
@@ -530,14 +530,17 @@ class LedgerAndGuardTests(ExampleAccountTests):
 
         # 2. Duplicate folder rejected without overwriting
         with self.assertRaises(HTTPError) as dup_err:
-            post_upload({"folder": "新车_上传测试"}, {"video": ("dup.mp4", "video/mp4", b"short")})
+            post_upload(
+                {"folder": "新车_上传测试", "title": "重复目录测试标题", "body": "重复测试正文内容。"},
+                {"video": ("dup.mp4", "video/mp4", b"short")},
+            )
         self.assertEqual(dup_err.exception.code, 400)
         self.assertEqual((uploaded_dir / "新车成片.mp4").read_bytes(), video_bytes)
 
         # 3. Invalid cover ratio rejected & staging dir cleaned up
         with self.assertRaises(HTTPError) as bad_cov:
             post_upload(
-                {"folder": "坏封面测试"},
+                {"folder": "坏封面测试", "title": "坏封面测试标题！", "body": "坏封面测试正文内容。"},
                 {
                     "video": ("v.mp4", "video/mp4", b"data"),
                     "cover34": ("square.png", "image/png", png(120, 120)),
@@ -549,21 +552,35 @@ class LedgerAndGuardTests(ExampleAccountTests):
 
         # 4. Missing video rejected
         with self.assertRaises(HTTPError) as no_vid:
-            post_upload({"folder": "缺视频", "title": "缺视频"}, {})
+            post_upload({"folder": "缺视频", "title": "缺视频测试标题！", "body": "正文内容"}, {})
         self.assertEqual(no_vid.exception.code, 400)
 
         # 5. Bad video extension rejected
         with self.assertRaises(HTTPError) as bad_ext:
-            post_upload({"folder": "坏格式"}, {"video": ("bad.exe", "application/octet-stream", b"MZ")})
+            post_upload({"folder": "坏格式", "title": "坏格式测试标题！", "body": "正文内容"}, {"video": ("bad.exe", "application/octet-stream", b"MZ")})
         self.assertEqual(bad_ext.exception.code, 400)
 
-        # 6. Title >= 30 chars (including punctuation/ASCII) rejected
-        with self.assertRaises(HTTPError) as long_title:
-            post_upload(
-                {"folder": "超长标题测试", "title": "12345678901234567890123456789？"},
-                {"video": ("ok.mp4", "video/mp4", b"data")},
-            )
-        self.assertEqual(long_title.exception.code, 400)
+        # 6. Upload title must be 8-16 chars (including punctuation), shortTitle 8-16, body 1-55 chars
+        for idx, bad_fields in enumerate([
+            {"title": "七个字标题！！", "body": "合格正文内容。"},                            # 7 chars
+            {"title": "一二三四五六七八九十一二三四五六？", "body": "合格正文内容。"},            # 17 chars
+            {"title": "合格八字标题！！", "shortTitle": "短标六字！！", "body": "合格正文内容。"},  # short 6 chars
+            {"title": "合格八字标题！！", "shortTitle": "一二三四五六七八九十一二三四五六！", "body": "合格正文内容。"},  # short 17 chars
+            {"title": "合格八字标题！！", "body": ""},                                        # empty body
+            {"title": "合格八字标题！！", "body": "正" * 56},                                  # 56 chars
+        ]):
+            fields = {"folder": f"字数超限测试_{idx}", **bad_fields}
+            with self.assertRaises(HTTPError, msg=f"Should reject {fields}") as err:
+                post_upload(fields, {"video": ("ok.mp4", "video/mp4", b"data")})
+            self.assertEqual(err.exception.code, 400)
+
+        # 7. Exact boundary lengths (16-char title with punctuation, 55-char body with punctuation) accepted
+        b_status, b_res = post_upload(
+            {"folder": "边界测试作品", "title": "新车到底值不值得买？一分钟看懂！", "body": "字" * 54 + "。"},
+            {"video": ("ok.mp4", "video/mp4", b"data")},
+        )
+        self.assertEqual(b_status, 201)
+        self.assertTrue(b_res["ok"])
 
 
 class LiveSnapshotTests(unittest.TestCase):

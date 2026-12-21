@@ -37,6 +37,9 @@ STATIC = {
 DATE = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
 SCHEDULE_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
 MAX_TITLE_LEN = 29
+UPLOAD_TITLE_MIN = 8
+UPLOAD_TITLE_MAX = 16
+UPLOAD_BODY_MAX = 55
 POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self'; "
     "img-src 'self' data:; media-src 'self'; connect-src 'self'; "
@@ -1025,9 +1028,24 @@ def create_entry_from_upload(root, fields, files, staging_dir):
 
     parsed = parse_copy(copy_text, Path(video_name).stem) if copy_text else None
     raw_title = (fields.get("title") or "").strip() or (parsed["title"] if parsed else "") or Path(video_name).stem
-    effective_title = (parsed["title"] if parsed and parsed["title"] else (fields.get("title") or "").strip())
-    if effective_title and len(effective_title) > MAX_TITLE_LEN:
-        raise ValueError(f"发布标题必须小于 30 字（含字符标点，当前 {len(effective_title)} 字），请精简后再上传")
+    effective_title = (parsed["title"] if parsed and copy_text else (fields.get("title") or "").strip())
+    effective_short = (parsed["shortTitle"] if parsed and copy_text else (fields.get("shortTitle") or "").strip())
+    effective_body = (parsed["body"] if parsed and copy_text else (fields.get("body") or "").strip())
+
+    if not effective_title or not (UPLOAD_TITLE_MIN <= len(effective_title) <= UPLOAD_TITLE_MAX):
+        raise ValueError(
+            f"发布标题必须控制在 {UPLOAD_TITLE_MIN}–{UPLOAD_TITLE_MAX} 个字符之间（含标点与字符，当前 {len(effective_title)} 字），请修改后再上传"
+        )
+    if effective_short and not (UPLOAD_TITLE_MIN <= len(effective_short) <= UPLOAD_TITLE_MAX):
+        raise ValueError(
+            f"视频号短标题必须控制在 {UPLOAD_TITLE_MIN}–{UPLOAD_TITLE_MAX} 个字符之间（含标点与字符，当前 {len(effective_short)} 字），请修改后再上传"
+        )
+    if not effective_body:
+        raise ValueError(f"请填写发布文案（简介正文，{UPLOAD_BODY_MAX} 个字符以内），修改后再上传")
+    if len(effective_body) > UPLOAD_BODY_MAX:
+        raise ValueError(
+            f"发布文案（简介正文）必须控制在 {UPLOAD_BODY_MAX} 个字符以内（含标点与字符，当前 {len(effective_body)} 字），请精简后再上传"
+        )
     folder_name = _sanitize_folder_name((fields.get("folder") or "").strip() or raw_title)
 
     for state in STATES:

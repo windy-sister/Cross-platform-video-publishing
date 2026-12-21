@@ -8,7 +8,7 @@
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
   <link rel="apple-touch-icon" href="/icon.png?v=1">
   <link rel="stylesheet" href="/panel.css?v=21">
-  <script src="/panel.js?v=32" defer></script>
+  <script src="/panel.js?v=33" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -123,13 +123,13 @@
           </label>
         </div>
         <label class="field">
-          <span class="field-row"><span>发布标题（须小于 30 字，含字符标点）</span><small class="char-counter" id="up-title-count">0 / 29</small></span>
-          <input type="text" id="up-title-input" maxlength="29" placeholder="最多 29 个字（含空格、字母与标点）">
+          <span class="field-row"><span>发布标题 <em class="req">*</em>（须 8–16 字符，含标点）</span><small class="char-counter" id="up-title-count">0 / 8–16</small></span>
+          <input type="text" id="up-title-input" maxlength="16" placeholder="严格控制在 8–16 个字符（含标点）">
         </label>
         <div class="upload-two-col">
           <label class="field">
-            <span>视频号短标题（选填）</span>
-            <input type="text" id="up-short-title" placeholder="6–16 字短标题">
+            <span class="field-row"><span>视频号短标题（选填，8–16 字）</span><small class="char-counter" id="up-short-count">0 / 8–16</small></span>
+            <input type="text" id="up-short-title" maxlength="16" placeholder="选填，8–16 字符含标点">
           </label>
           <label class="field">
             <span>目录名称（留空自动生成）</span>
@@ -137,8 +137,8 @@
           </label>
         </div>
         <label class="field">
-          <span>简介正文</span>
-          <textarea id="up-body" rows="4" placeholder="输入发布简介正文…"></textarea>
+          <span class="field-row"><span>发布文案 / 简介正文 <em class="req">*</em>（55 字符以内，含标点）</span><small class="char-counter" id="up-body-count">0 / 55</small></span>
+          <textarea id="up-body" rows="3" maxlength="55" placeholder="输入精简后的发布文案（不超过 55 个字符，含标点）…"></textarea>
         </label>
         <label class="field">
           <span class="field-row"><span>话题标签（建议 5 个，含 #3Q智能）</span><button type="button" class="mini-chip" id="up-add-brand-tag">+ #3Q智能</button></span>
