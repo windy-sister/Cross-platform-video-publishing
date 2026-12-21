@@ -119,27 +119,30 @@ async function openCoverEditor(page, card, timeout) {
   const boxes = card.locator('[class^="cover-"]:not([class^="cover-tip-"]),[class*=" cover-"]:not([class*=" cover-tip-"])').filter({visible:true});
   const area = await boxes.count() ? boxes.first() : card;
   const deadline=Date.now()+timeout;
-  let blocked=false;
+  let blocked=false, lastErr='';
   do {
-    await area.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    await area.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'})).catch(()=>{});
     try {
-      await area.hover({timeout:Math.min(timeout,1600)});
+      const stepTimeout = Math.max(800, Math.min(2500, deadline - Date.now()));
+      await area.hover({timeout: stepTimeout});
       const trigger=card.getByText(/^(选择封面|编辑封面|更换封面|上传封面)$/).filter({visible:true});
-      if (await trigger.count()>1) throw new Error('存在多个竖封面编辑入口');
-      await (await trigger.count() ? trigger : area).click({timeout:Math.min(timeout,1800)});
-      break;
+      const count=await trigger.count();
+      if (count>1) throw new Error('存在多个竖封面编辑入口');
+      await (count ? trigger : area).click({timeout: stepTimeout});
+      await dialog.waitFor({state:'visible', timeout: Math.max(600, Math.min(2500, deadline - Date.now()))});
+      return dialog;
     } catch (err) {
       if (await dialog.isVisible()) return dialog;
+      lastErr = String(err?.message || err).split('\n')[0];
       blocked=/publish-mention-wrapper|mention-suggest|hashtag-suggest/.test(err.message);
-      if (!blocked) throw new Error('竖封面入口无法点击，请检查发布页是否有弹层遮挡');
-      await finishCaption(page,500);
+      if (/存在多个竖封面编辑入口/.test(lastErr)) throw err;
+      await finishCaption(page, 500);
+      await delay(300);
     }
   } while (Date.now()<deadline);
-  await dialog.waitFor({state:'visible',timeout:Math.max(200,deadline-Date.now())}).catch(() => {
-    throw new Error(blocked ? '话题联想列表遮挡封面，请收起联想列表后重试' :
-      '已点击封面卡片，编辑器未打开，请检查视频处理状态或页面提示');
-  });
-  return dialog;
+  if (await dialog.isVisible()) return dialog;
+  throw new Error(blocked ? '话题联想列表遮挡封面，请收起联想列表后重试' :
+    '竖封面入口无法点击，请检查发布页是否有弹层遮挡（' + (lastErr || '弹窗未打开') + '）');
 }
 
 async function preview(root, key = '') {
