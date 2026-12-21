@@ -455,6 +455,7 @@ function taskMessage(run) {
     if (/简介或话题与发布文案不一致|正文编辑器|简介正文未写入/.test(log)) return "抖音正文或话题未写入完整，已停止提交，请核对文案";
     if (/封面未核验|封面.*失败/.test(log)) return "封面未通过检查，请核对封面";
     if (/视频检查失败|成片解码失败/.test(log)) return "视频检查未通过，请检查成片";
+    if (/未能勾选「声明原创」/.test(log)) return "视频号未能勾选「声明原创」，已停止提交，请核对账号原创权限";
     if (/未显示上传信号|上传超时|上传失败|上传控件/.test(log)) return "视频上传未完成，请检查网络和平台提示";
     if (/账号不匹配|账号不符|未登录|扫码登录/.test(log)) return "请核对账号并重新登录";
     if (/已有相同|已存在同名|重复提交/.test(log)) return "发现重复作品，请先核对发布记录";
@@ -760,6 +761,11 @@ function buildPublishSection(entry, section = node("section","publish-panel")) {
   ai.checked = true;
   const declaration = node("label","declaration");
   declaration.append(ai,"声明内容由 AI 生成");
+  const wxOrig = node("input");
+  wxOrig.type = "checkbox";
+  wxOrig.checked = true;
+  const wxOriginal = node("label","wechat-original-check");
+  wxOriginal.append(wxOrig,"声明视频号原创");
   const feedback = node("p","feedback");
   feedback.id = "publish-result";
   feedback.setAttribute("role","status");
@@ -788,7 +794,7 @@ function buildPublishSection(entry, section = node("section","publish-panel")) {
         coverHashes:{"34":entry.cover34.sha256,"43":entry.cover43?.sha256},
         aiDeclaration:ai.checked, strictAiDeclaration:ai.checked});
     } else {
-      await startTask("/api/workbench/publish",{...data,account:name,mode:mode.value==="draft"?"draft":"publish"});
+      await startTask("/api/workbench/publish",{...data,account:name,mode:mode.value==="draft"?"draft":"publish",declareOriginal:wxOrig.checked});
     }
   });
   submit.dataset.task = "publish";
@@ -814,6 +820,7 @@ function buildPublishSection(entry, section = node("section","publish-panel")) {
     feedback.dataset.account = target.label;
     feedback.textContent = "";
     declaration.hidden = !target.dy;
+    wxOriginal.hidden = target.dy;
     customField.hidden = target.dy || Boolean(target.name);
     if (target.dy && mode.options.length===3) mode.remove(2);
     if (mode.selectedIndex<0) mode.selectedIndex=0;
@@ -848,7 +855,7 @@ function buildPublishSection(entry, section = node("section","publish-panel")) {
   selectPlatform(initial);
   section.append(platforms);
   if (video) section.append(video.field);
-  section.append(accountField, customField, field("发布方式",mode), timeField, declaration);
+  section.append(accountField, customField, field("发布方式",mode), timeField, declaration, wxOriginal);
   const actions = node("div","publish-actions");
   actions.append(login,changeWechat,submit);
   section.append(actions,feedback);
@@ -1321,7 +1328,7 @@ function updateBatchPlan() {
   else if (missing) batchHint("还有 "+missing+" 条待选账号。仅列出该作品允许且未提交的账号。");
   else if (hasError) batchHint("部分具体时间不符合平台要求或存在冲突，请调整标红项。",true);
   else if (noSlot) batchHint("未来 14 天可用档期不足，请提前开始日期、手动设置具体时间或减少作品。",true);
-  else batchHint("共 "+days.size+" 天，确认后将逐条上传并在平台设定时间。"+(batchRows.some(r=>r.target.dy)?"抖音将勾选 AI 声明。":"")+(hasWarn?"含自定义间隔/数量提示，将按所设具体时间排期。":"")+"完成前请保持工作台打开。");
+  else batchHint("共 "+days.size+" 天，确认后将逐条上传并在平台设定时间。"+(batchRows.some(r=>r.target.dy)?"抖音将勾选 AI 声明。":"")+(batchRows.some(r=>!r.target.dy)?"视频号将勾选原创声明。":"")+(hasWarn?"含自定义间隔/数量提示，将按所设具体时间排期。":"")+"完成前请保持工作台打开。");
 }
 
 function openBatchPlan() {
@@ -1455,7 +1462,7 @@ async function runScheduledItem({entry,target,schedule}) {
   const endpoint=target.dy?"/api/douyin/publish":"/api/workbench/publish";
   if (target.dy) Object.assign(payload,{accountKey:target.key,aiDeclaration:true,strictAiDeclaration:true,
     coverHashes:{"34":entry.cover34.sha256,"43":entry.cover43?.sha256}});
-  else Object.assign(payload,{account:target.name,mode:"publish"});
+  else Object.assign(payload,{account:target.name,mode:"publish",declareOriginal:true});
   let accepted;
   try { accepted=await postWorkbench(endpoint,payload); }
   catch(err) { throw new Error(friendlyError(err)); }

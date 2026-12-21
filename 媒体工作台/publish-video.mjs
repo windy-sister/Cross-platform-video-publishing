@@ -16,6 +16,7 @@ const EXPECT_NICK = process.argv[3];
 const DIR = process.argv[4];
 const MODE = process.argv[5] || 'publish'; // publish = 直接发表, sched = 勾选定时发表
 const LANDSCAPE = process.argv.includes('--landscape');
+const DECLARE_ORIGINAL = !process.argv.includes('--no-original');
 const BASE = `http://127.0.0.1:${PORT}`;
 const ROOT = process.cwd();
 const SHOTS = path.join(ROOT, '.tmp', 'sph-shots');
@@ -130,7 +131,7 @@ ws.addEventListener('message', (ev) => {
 });
 await sleep(600);
 const evalIn = async (ctx, expr, byValue = true) => { const p = { expression: expr, returnByValue: byValue, awaitPromise: true }; if (ctx) p.contextId = ctx; return (await race(c.send('Runtime.evaluate', p), 20000, 'eval')).result; };
-const shot = async (name) => { try { const r = await race(c.send('Page.captureScreenshot', { format: 'png' }), 8000, 'shot'); fs.mkdirSync(SHOTS, { recursive: true }); fs.writeFileSync(path.join(SHOTS, name), Buffer.from(r.data, 'base64')); console.log('shot:', name); } catch (e) {} };
+const shot = async (name) => { try { const r = await race(c.send('Page.captureScreenshot', { format: 'png' }), 8000, 'shot'); fs.mkdirSync(SHOTS, { recursive: true }); fs.writeFileSync(path.join(SHOTS, name), Buffer.from(r.data, 'base64')); console.log('shot:', name); } catch (e) { console.log('shot-err:', name, e?.message || String(e)); } };
 const clickAt = async (x, y) => { for (const t of ['mouseMoved', 'mousePressed', 'mouseReleased']) { await race(c.send('Input.dispatchMouseEvent', { type: t, x, y, button: 'left', clickCount: 1 }), 8000, 'mouse').catch(() => {}); await sleep(120); } };
 const checkAccount = async () => {
   const result = await evalIn(null, '(' + readFinderIdentity.toString() + ')()');
@@ -192,53 +193,60 @@ if (MODE !== 'draft') {
     fail('线上作品列表里没找到这条文案，但本机有提交记录（' + note + '），请先在视频号助手核对；确认没发出去后，在控制台「待核对记录」里清除再重跑。记录文件：' + receiptFile, 21);
   }
 }
-let clicked = false;
-for (let i = 0; i < 10 && !clicked; i++) {
-  for (const [, id] of c.contexts) {
-    try {
-      const r = await evalIn(id, `(() => { const b = [...document.querySelectorAll('button')].find(x => (x.textContent || '').replace(/\\s+/g, '') === '发表视频'); if (!b) return false; b.click(); return true; })()`);
-      if (r.value) { clicked = true; break; }
-    } catch {}
+async function openCreateForm() {
+  let clicked = false;
+  for (let i = 0; i < 10 && !clicked; i++) {
+    for (const [, id] of c.contexts) {
+      try {
+        const r = await evalIn(id, `(() => { const b = [...document.querySelectorAll('button')].find(x => (x.textContent || '').replace(/\\s+/g, '') === '发表视频'); if (!b) return false; b.click(); return true; })()`);
+        if (r.value) { clicked = true; break; }
+      } catch {}
+    }
+    if (!clicked) await sleep(1500);
   }
-  if (!clicked) await sleep(1500);
-}
-T('点发表视频: ' + clicked);
-let ctx = null;
-for (let i = 0; i < 30; i++) {
-  for (const [, id] of c.contexts) {
-    try { const r = await evalIn(id, '!!document.querySelector(".position-display-wrap")'); if (r.value) { ctx = id; break; } } catch {}
+  T('点发表视频: ' + clicked);
+  let formCtx = null;
+  for (let i = 0; i < 30; i++) {
+    for (const [, id] of c.contexts) {
+      try { const r = await evalIn(id, '!!document.querySelector(".position-display-wrap")'); if (r.value) { formCtx = id; break; } } catch {}
+    }
+    if (formCtx) break;
+    await sleep(1000);
   }
-  if (ctx) break;
+  if (!formCtx) throw new Error('没进发表页');
+  const formLoaded = await waitUntil(async () => (await evalIn(formCtx, `!!(document.querySelector('.input-editor') && document.querySelector('.upload input[type=file], .post-upload-wrap input[type=file]'))`)).value, 12000);
+  if (!formLoaded) {
+    await shot('upload-form-' + Date.now() + '.png');
+    fail('微信发表页未加载视频控件或文案编辑器，未上传');
+  }
+  await sleep(600);
+  const who3 = await checkAccount();
+  T('表单页账号复核: ' + JSON.stringify(who3));
+  if (who3.finder !== EXPECT_NICK) { console.error('ACCOUNT_CHANGED_IN_FORM: ' + who3.finder); process.exit(12); }
+
+  console.log('| 描述:', JSON.stringify(desc), '| 视频:', mp4, '| 模式:', EFFECTIVE_MODE, LANDSCAPE && cover43 ? '| 横屏双封面' : '| 仅竖封面', DECLARE_ORIGINAL ? '| 声明原创' : '');
+
+  // 清位置
+  await evalIn(formCtx, `(() => { const el = document.querySelector('.position-display-wrap'); if (el) el.click(); return true; })()`);
+  await waitUntil(async () => (await evalIn(formCtx, `[...document.querySelectorAll('*')].some(e => e.children.length === 0 && (e.textContent || '').trim() === '不显示位置' && e.getBoundingClientRect().width > 0)`)).value, 5000);
+  const picked = await evalIn(formCtx, `(() => {
+    const opt = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && (e.textContent || '').trim() === '不显示位置' && e.getBoundingClientRect().width > 0);
+    if (!opt) return 'no-option'; opt.click(); return 'picked';
+  })()`);
+  T('清位置: ' + picked.value);
   await sleep(1000);
+  return formCtx;
 }
-if (!ctx) throw new Error('没进发表页');
-const formLoaded = await waitUntil(async () => (await evalIn(ctx, `!!(document.querySelector('.input-editor') && document.querySelector('.upload input[type=file], .post-upload-wrap input[type=file]'))`)).value, 12000);
-if (!formLoaded) {
-  await shot('upload-form-' + Date.now() + '.png');
-  fail('微信发表页未加载视频控件或文案编辑器，未上传');
-}
-await sleep(400);
-const who3 = await checkAccount();
-T('表单页账号复核: ' + JSON.stringify(who3));
-if (who3.finder !== EXPECT_NICK) { console.error('ACCOUNT_CHANGED_IN_FORM: ' + who3.finder); process.exit(12); }
 
-console.log('| 描述:', JSON.stringify(desc), '| 视频:', mp4, '| 模式:', EFFECTIVE_MODE, LANDSCAPE && cover43 ? '| 横屏双封面' : '| 仅竖封面');
-
-// 清位置
-await evalIn(ctx, `(() => { const el = document.querySelector('.position-display-wrap'); if (el) el.click(); return true; })()`);
-await waitUntil(async () => (await evalIn(ctx, `[...document.querySelectorAll('*')].some(e => e.children.length === 0 && (e.textContent || '').trim() === '不显示位置' && e.getBoundingClientRect().width > 0)`)).value, 5000);
-const picked = await evalIn(ctx, `(() => {
-  const opt = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && (e.textContent || '').trim() === '不显示位置' && e.getBoundingClientRect().width > 0);
-  if (!opt) return 'no-option'; opt.click(); return 'picked';
-})()`);
-T('清位置: ' + picked.value);
-await sleep(500);
+let ctx = await openCreateForm();
 
 // 在同一表单里选中文件、核对媒体，最后再核对发表条件。
-const upload = createVideoUpload(
+const videoSize = fs.statSync(videoPath).size;
+const buildUpload = (formCtx) => createVideoUpload(
   (method, params) => race(c.send(method, params), 20000, method),
-  ctx, videoPath, fs.statSync(videoPath).size, verifyVideo, T,
+  formCtx, videoPath, videoSize, verifyVideo, T,
 );
+let upload = buildUpload(ctx);
 async function checkUpload(action) {
   try {
     await action();
@@ -250,7 +258,19 @@ async function checkUpload(action) {
     fail(error.message + '。未提交作品');
   }
 }
-await checkUpload(() => upload.upload());
+await checkUpload(async () => {
+  try {
+    await upload.upload();
+  } catch (err) {
+    if (!/未显示上传信号/.test(err.message)) throw err;
+    T('视频上传控件无响应，返回首页重新打开发表页重试一次…');
+    await goHome();
+    await sleep(1500);
+    ctx = await openCreateForm();
+    upload = buildUpload(ctx);
+    await upload.upload();
+  }
+});
 
 // 仅填写正文：先清空编辑器 → 按行写入（行间回车）→ 读回核对；核对不过改用单行写入，再不过就停止，不发错文案
 const editorText = async () => stripInvisible((await evalIn(ctx, `(() => { const el = document.querySelector('.input-editor'); return el ? (el.innerText || el.textContent || '') : null; })()`)).value);
@@ -517,7 +537,9 @@ async function selectNativeTime(want) {
   }
   const active = document.activeElement;
   if (active && typeof active.blur === 'function') active.blur();
-  await pause(220);
+  const safeBlank = document.querySelector('.form-item .label');
+  if (safeBlank) safeBlank.click();
+  await pause(260);
 }
 
 function nativeMinute(value) {
@@ -525,6 +547,71 @@ function nativeMinute(value) {
   if (!m) return '';
   const [,y,mo,d,h,mm]=m;
   return y+'-'+mo.padStart(2,'0')+'-'+d.padStart(2,'0')+' '+h.padStart(2,'0')+':'+mm;
+}
+
+if (DECLARE_ORIGINAL) {
+  const origStatus = async () => JSON.parse((await evalIn(ctx, `JSON.stringify((() => {
+    const box = document.querySelector('.declare-original-checkbox');
+    if (!box || !box.getClientRects().length) return { present: false, checked: false, dialogOpen: false };
+    const input = box.querySelector('input[type=checkbox]');
+    const checked = Boolean(input?.checked || box.querySelector('.ant-checkbox-checked'));
+    const wrp = document.querySelector('.declare-original-dialog .weui-desktop-dialog__wrp');
+    const dialogOpen = Boolean(wrp && getComputedStyle(wrp).display !== 'none' && wrp.getBoundingClientRect().width > 0);
+    return { present: true, checked, dialogOpen };
+  })())`)).value || '{}');
+
+  const initOrig = await origStatus();
+  if (!initOrig.present) {
+    T('当前账号页面未显示「声明原创」入口，已跳过');
+  } else if (initOrig.checked) {
+    T('✓ 「声明原创」已处于勾选状态');
+  } else {
+    await evalIn(ctx, `(() => {
+      const box = document.querySelector('.declare-original-checkbox');
+      const target = box?.querySelector('label.ant-checkbox-wrapper') || box?.querySelector('input[type=checkbox]');
+      if (!target) return false;
+      target.scrollIntoView({ block: 'center' });
+      target.click();
+      return true;
+    })()`);
+    const afterClick = await waitUntil(async () => {
+      const st = await origStatus();
+      return (st.checked || st.dialogOpen) ? st : null;
+    }, 3500, 200);
+    if (afterClick?.dialogOpen) {
+      await evalIn(ctx, `(() => {
+        const dlg = document.querySelector('.declare-original-dialog');
+        const proto = dlg?.querySelector('.original-proto-wrapper');
+        if (proto && !proto.querySelector('.ant-checkbox-checked')) {
+          (proto.querySelector('label.ant-checkbox-wrapper') || proto.querySelector('input[type=checkbox]'))?.click();
+        }
+        return true;
+      })()`);
+      const btnReady = await waitUntil(async () => (await evalIn(ctx, `(() => {
+        const dlg = document.querySelector('.declare-original-dialog');
+        const btn = [...(dlg?.querySelectorAll('button') || [])].find(b => (b.textContent || '').trim() === '声明原创');
+        return Boolean(btn && !btn.disabled && !btn.classList.contains('weui-desktop-btn_disabled'));
+      })()`)).value, 3500, 150);
+      if (btnReady) {
+        await evalIn(ctx, `(() => {
+          const dlg = document.querySelector('.declare-original-dialog');
+          const btn = [...(dlg?.querySelectorAll('button') || [])].find(b => (b.textContent || '').trim() === '声明原创');
+          if (btn && !btn.disabled && !btn.classList.contains('weui-desktop-btn_disabled')) btn.click();
+          return true;
+        })()`);
+      }
+      await waitUntil(async () => {
+        const st = await origStatus();
+        return (st.checked && !st.dialogOpen) ? st : null;
+      }, 4000, 200);
+    }
+    const finalOrig = await origStatus();
+    if (!finalOrig.checked) {
+      await shot('912-original-fail.png');
+      fail('未能勾选「声明原创」，已停止提交');
+    }
+    T('✓ 已勾选视频号「声明原创」');
+  }
 }
 
 let schedTime = '';

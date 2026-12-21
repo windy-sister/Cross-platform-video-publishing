@@ -20,6 +20,7 @@ param(
   [switch]$ReadAccounts,
   [switch]$OpenCreateOnly,
   [switch]$SwitchInSession,
+  [switch]$NoOriginal,
   [string]$OnlyAccounts = '',
   [string]$LogFile = '',
   [string]$SkillRoot = '',
@@ -1032,6 +1033,7 @@ try {
           if ($Mode -eq 'draft') {
             $args = @((Join-Path $ScriptRoot 'publish-video.mjs'), "$($script:Port)", $acct.Name, $vdir, 'draft')
             if ($landscape) { $args += '--landscape' }
+            if ($NoOriginal) { $args += '--no-original' }
           } else {
             $pubMode = 'publish'
             if ($targetTime) { $pubMode = 'sched' }
@@ -1041,6 +1043,7 @@ try {
               Write-Log ('视频号预约时间：' + $targetTime.ToString('yyyy-MM-dd HH:mm'))
             }
             if ($landscape) { $args += '--landscape' }
+            if ($NoOriginal) { $args += '--no-original' }
           }
           Write-Log ("发表第 {0} 条：{1}（landscape={2}）" -f $i, $mp4.Name, $landscape)
           if ($script:Ffprobe) { $args += '--ffprobe=' + $script:Ffprobe }

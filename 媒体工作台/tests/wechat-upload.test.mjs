@@ -86,4 +86,24 @@ test('断网 Chrome 只选视频，识别控件重建、微信错误、封面和
   await assert.rejects((await setup('multiple')).upload(),/控件数量异常/);
   await assert.rejects((await setup('error')).upload(),/视频编码不符合要求/);
   await assert.rejects((await setup('alert')).upload(),/上传失败，请稍后重试/);
+
+  // 首次选片未触发上传信号且页面仍空白时，应自动清空控件并重试选片成功
+  await page.setContent('<div class="post-create-wrap"><div class="upload"><div class="post-upload-wrap"><input type=file accept="video/mp4,video/*"></div></div><div class="vertical-img-wrap"><button hidden class="edit-btn">编辑</button></div><button id=submit disabled>发表</button></div>');
+  await page.evaluate(()=>{
+    const root=document.querySelector('.post-create-wrap');
+    const data={postValidState:{canPost:false,disablePostTip:'请填写描述'}};
+    root.__vue__={$data:data};
+    let tries=0;
+    const input=root.querySelector('.upload input');
+    input.addEventListener('change',()=>{
+      tries++;
+      if (tries===1) return; // 模拟第一次微信未响应该 change 事件
+      data.postMedia={fileSize:input.files[0].size};
+      root.querySelector('.edit-btn').hidden=false;
+    });
+  });
+  const logs=[];
+  const retryUpload=createVideoUpload(c.send.bind(c),id,file,123,()=>{},m=>logs.push(m));
+  await retryUpload.upload({firstNoSignalMs:80,sleep:ms=>new Promise(r=>setTimeout(r,Math.min(ms,20)))});
+  assert.ok(logs.some(m=>m.includes('重试选片')));
 });

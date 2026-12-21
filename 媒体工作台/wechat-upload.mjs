@@ -1,13 +1,16 @@
 import path from 'node:path';
 
 // 在发表页自己的 iframe 中执行。只接收视频控件，不碰封面、图片或其它附件。
-function prepareInput() {
+function prepareInput(allowReset) {
   const inputs = [...document.querySelectorAll('.post-create-wrap .upload input[type=file], .post-upload-wrap input[type=file]')]
     .filter(el => !el.disabled && /(?:^|,)\s*(?:video\/[^,]+|\.(?:mp4|m4v|mov))\s*(?:,|$)/i.test(el.accept)
       && el.closest('.post-upload-wrap, .upload')?.getClientRects().length);
   if (inputs.length !== 1) return {error:'视频上传控件数量异常 · ' + inputs.length};
   const input = inputs[0];
-  if (input.files.length) return {error:'视频控件已有文件，已停止以免覆盖'};
+  if (input.files.length) {
+    if (!allowReset) return {error:'视频控件已有文件，已停止以免覆盖'};
+    input.value = '';
+  }
   const track = {input};
   // 组件可能在 change 后重建 input，必须在它清空文件前记录浏览器实际选中的文件。
   input.addEventListener('change', () => {
@@ -73,8 +76,15 @@ export function describeUpload(s) {
     '可发表=' + (s.canPost ?? '未知'), s.tip].filter(Boolean).join(' · ');
 }
 
+export function isBlankUploadForm(s) {
+  return Boolean(s && s.form && !s.error && !s.size && !s.hasMedia && !s.remote
+    && s.percent == null && !s.busy && !s.success && !s.preview && !s.canEdit);
+}
+
 export async function waitForUpload(read, size, log, {
-  now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve,ms)),
+  now = Date.now,
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  noSignalMs = 30000,
 } = {}) {
   const start = now();
   const limit = Math.min(1800000, Math.max(300000, 60000 + size / 100));
@@ -91,26 +101,29 @@ export async function waitForUpload(read, size, log, {
     stable = phase === '可编辑' ? stable + 1 : 0;
     if (stable >= 2) return state;
     if (phase !== '等待上传启动') lastEvidence = now();
-    if (now() - lastEvidence >= 30000) throw new Error('微信连续 30 秒未显示上传信号 · ' + describeUpload(state));
+    if (now() - lastEvidence >= noSignalMs) {
+      throw new Error('微信连续 ' + Math.round(noSignalMs / 1000) + ' 秒未显示上传信号 · ' + describeUpload(state));
+    }
     if (elapsed >= limit) throw new Error(phase + '超时 · ' + describeUpload(state));
     await sleep(elapsed < 5000 ? 300 : 1200);
   }
 }
 
 export function createVideoUpload(send, contextId, file, size, verifyFile, log) {
-  const evaluate = async (fn, returnByValue) => {
-    const res = await send('Runtime.evaluate', {contextId, expression:'(' + fn.toString() + ')()', returnByValue});
+  const evaluate = async (fn, returnByValue, ...args) => {
+    const argList = args.map(a => JSON.stringify(a)).join(',');
+    const res = await send('Runtime.evaluate', {contextId, expression:'(' + fn.toString() + ')(' + argList + ')', returnByValue});
     if (res.exceptionDetails) throw new Error('无法读取微信视频表单 · ' + res.exceptionDetails.text);
     return res.result;
   };
   const read = async () => (await evaluate(inspectForm,true)).value;
-  const select = async () => {
+  const select = async (allowReset = false) => {
     const initial = await read();
     if (initial.error) throw new Error('微信页面提示 · ' + initial.error);
     if (!initial.form || initial.size || initial.preview || initial.remote || initial.busy || initial.success) {
       throw new Error('未找到空白的视频上传区，请先核对当前发表页');
     }
-    const holder = await evaluate(prepareInput,false);
+    const holder = await evaluate(prepareInput, false, allowReset);
     const call = async (fn, returnByValue = true) => {
       const res = await send('Runtime.callFunctionOn', {objectId:holder.objectId, functionDeclaration:fn.toString(), returnByValue});
       if (res.exceptionDetails) throw new Error('视频文件控件已失效');
@@ -134,9 +147,19 @@ export function createVideoUpload(send, contextId, file, size, verifyFile, log) 
     }
   };
   return {
-    async upload() {
-      await select();
-      await waitForUpload(read,size,log);
+    async upload({retryNoSignal = true, firstNoSignalMs = 15000, sleep = ms => new Promise(r => setTimeout(r, ms))} = {}) {
+      await select(false);
+      try {
+        await waitForUpload(read, size, log, {noSignalMs: retryNoSignal ? firstNoSignalMs : 30000, sleep});
+      } catch (err) {
+        if (!retryNoSignal || !/未显示上传信号/.test(err.message)) throw err;
+        const cur = await read().catch(() => null);
+        if (!isBlankUploadForm(cur)) throw err;
+        log('首次选片未触发微信上传，重置视频控件并重试选片（第 2 次）…');
+        await sleep(1000);
+        await select(true);
+        await waitForUpload(read, size, log, {noSignalMs: 30000, sleep});
+      }
       verifyFile();
     },
     async verify(mode) {

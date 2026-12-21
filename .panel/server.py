@@ -1873,6 +1873,7 @@ class Panel(BaseHTTPRequestHandler):
                 video_file = str(body.get("videoFile") or "").strip()
                 dry_run = bool(body.get("dryRun"))
                 force_account = bool(body.get("forceAccount"))
+                declare_original = body.get("declareOriginal", True) is not False
                 if mode not in {"publish", "draft"}:
                     raise ValueError("不支持的发布模式")
                 if schedule and not SCHEDULE_RE.match(schedule):
@@ -1906,6 +1907,7 @@ class Panel(BaseHTTPRequestHandler):
                         "allPublish": mode != "draft",
                         "skipCollect": True,
                         "switchInSession": True,
+                        "declareOriginal": declare_original,
                     },
                 )
                 if not rec:
@@ -1928,6 +1930,8 @@ class Panel(BaseHTTPRequestHandler):
                         ps_args.append("-DryRun")
                     else:
                         ps_args.append("-Yes")
+                    if not declare_original:
+                        ps_args.append("-NoOriginal")
                     rec = launch_workbench_run(self.server.pool, wb_dir, meta, ps_args, log_file)
                 self.reply_json(202, {"id": rec["id"], "status": rec["status"], "viaBridge": bool(rec.get("bridgeRunId"))})
 

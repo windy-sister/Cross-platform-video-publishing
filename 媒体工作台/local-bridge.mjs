@@ -74,6 +74,7 @@ function buildArgs(body) {
       addBool('skipCollect', '-SkipCollect');
       addBool('keepBrowser', '-KeepBrowser');
       addBool('switchInSession', '-SwitchInSession');
+      if (body.declareOriginal === false) base.push('-NoOriginal');
       return base;
     default:
       throw new Error(`不支持的 action：${action}`);
