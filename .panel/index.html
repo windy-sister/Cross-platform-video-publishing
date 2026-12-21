@@ -7,8 +7,8 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1">
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
   <link rel="apple-touch-icon" href="/icon.png?v=1">
-  <link rel="stylesheet" href="/panel.css?v=20">
-  <script src="/panel.js?v=31" defer></script>
+  <link rel="stylesheet" href="/panel.css?v=21">
+  <script src="/panel.js?v=32" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -123,8 +123,8 @@
           </label>
         </div>
         <label class="field">
-          <span>发布标题</span>
-          <input type="text" id="up-title-input" placeholder="例如：2026款车型深度体验，到底值不值得买？">
+          <span class="field-row"><span>发布标题（须小于 30 字，含字符标点）</span><small class="char-counter" id="up-title-count">0 / 29</small></span>
+          <input type="text" id="up-title-input" maxlength="29" placeholder="最多 29 个字（含空格、字母与标点）">
         </label>
         <div class="upload-two-col">
           <label class="field">

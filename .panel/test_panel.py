@@ -75,6 +75,14 @@ class CopyParserTests(unittest.TestCase):
         self.assertEqual(parsed["body"], "同一路段，来回各跑一次。")
         self.assertEqual(parsed["tags"], ["高速电耗", "3Q智能"])
 
+    def test_title_must_be_strictly_under_30_chars(self):
+        ok_title = "a" * 29
+        bad_title = "a" * 30
+        ok = server.parse_copy(f"发布标题\n{ok_title}\n\n简介\n正文。\n\n话题\n#1 #2 #3 #4 #3Q智能\n")
+        self.assertEqual(ok["warnings"], [])
+        bad = server.parse_copy(f"发布标题\n{bad_title}\n\n简介\n正文。\n\n话题\n#1 #2 #3 #4 #3Q智能\n")
+        self.assertTrue(any("小于 30 字" in w for w in bad["warnings"]))
+
     def test_all_pool_copy_files_parse_cleanly(self):
         checked = 0
         for state in server.STATES:
@@ -548,6 +556,14 @@ class LedgerAndGuardTests(ExampleAccountTests):
         with self.assertRaises(HTTPError) as bad_ext:
             post_upload({"folder": "坏格式"}, {"video": ("bad.exe", "application/octet-stream", b"MZ")})
         self.assertEqual(bad_ext.exception.code, 400)
+
+        # 6. Title >= 30 chars (including punctuation/ASCII) rejected
+        with self.assertRaises(HTTPError) as long_title:
+            post_upload(
+                {"folder": "超长标题测试", "title": "12345678901234567890123456789？"},
+                {"video": ("ok.mp4", "video/mp4", b"data")},
+            )
+        self.assertEqual(long_title.exception.code, 400)
 
 
 class LiveSnapshotTests(unittest.TestCase):

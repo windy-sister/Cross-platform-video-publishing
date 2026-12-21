@@ -36,6 +36,7 @@ STATIC = {
 }
 DATE = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
 SCHEDULE_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
+MAX_TITLE_LEN = 29
 POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self'; "
     "img-src 'self' data:; media-src 'self'; connect-src 'self'; "
@@ -245,6 +246,8 @@ def parse_copy(raw_copy, fallback_title=""):
     warnings = []
     if not title:
         warnings.append("未识别到发布标题")
+    elif len(title) > MAX_TITLE_LEN:
+        warnings.append(f"发布标题必须小于 30 字（含字符标点，当前 {len(title)} 字）")
     if not body:
         warnings.append("未识别到简介正文")
     if len(tags) < 5:
@@ -1022,6 +1025,9 @@ def create_entry_from_upload(root, fields, files, staging_dir):
 
     parsed = parse_copy(copy_text, Path(video_name).stem) if copy_text else None
     raw_title = (fields.get("title") or "").strip() or (parsed["title"] if parsed else "") or Path(video_name).stem
+    effective_title = (parsed["title"] if parsed and parsed["title"] else (fields.get("title") or "").strip())
+    if effective_title and len(effective_title) > MAX_TITLE_LEN:
+        raise ValueError(f"发布标题必须小于 30 字（含字符标点，当前 {len(effective_title)} 字），请精简后再上传")
     folder_name = _sanitize_folder_name((fields.get("folder") or "").strip() or raw_title)
 
     for state in STATES:
@@ -1973,6 +1979,8 @@ class Panel(BaseHTTPRequestHandler):
                     raise ValueError("该作品目录缺少 发布文案.txt / .md")
 
                 parsed = parse_copy(read_text(copy_file), name.replace("_", " "))
+                if len(parsed["title"]) > MAX_TITLE_LEN:
+                    raise ValueError(f"发布标题必须小于 30 字（含字符标点，当前 {len(parsed['title'])} 字），请精简文案后再发布")
                 if parsed["scope"] and f"{acct_label} 不发布" in parsed["scope"]:
                     raise ValueError(f"文案范围说明已标记「{acct_label} 不发布」，已拦截防止误发")
 

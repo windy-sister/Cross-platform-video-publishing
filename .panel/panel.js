@@ -858,7 +858,7 @@ function buildPublishSection(entry, section = node("section","publish-panel")) {
 function friendlyError(error) {
   const text = error?.message || "";
   if (/请先关闭视频号发布页|未找到本机 Google Chrome/.test(text)) return text;
-  if (/已标记|已存在|限定发布|待补齐|定时格式|未找到指定|已有任务|封面与|图片损坏|需要 [34]:|实际尺寸|请至少上传|视频格式不支持|作品目录|发布文案仅支持|上传内容超出|请填写有效/.test(text)
+  if (/已标记|已存在|限定发布|待补齐|定时格式|未找到指定|已有任务|封面与|图片损坏|需要 [34]:|实际尺寸|请至少上传|视频格式不支持|作品目录|发布文案仅支持|上传内容超出|请填写有效|标题必须小于/.test(text)
       && !/[A-Za-z]:\\|\n/.test(text)) return text.slice(0,110);
   return "操作未完成，请刷新后核对作品和账号。";
 }
@@ -1430,6 +1430,15 @@ function revokePreview(key) {
   }
 }
 
+function updateTitleCounter() {
+  const val = byId("up-title-input").value.trim();
+  const len = Array.from(val).length;
+  const counter = byId("up-title-count");
+  if (!counter) return;
+  counter.textContent = len + " / 29";
+  counter.dataset.over = String(len >= 30);
+}
+
 function setVideoFile(file) {
   uploadState.video = file || null;
   const zone = byId("up-video-zone");
@@ -1439,7 +1448,8 @@ function setVideoFile(file) {
     byId("up-video-meta").textContent = (file.size / 1048576).toFixed(1) + " MB · 点击或拖拽可替换";
     const titleInput = byId("up-title-input");
     if (!titleInput.value.trim()) {
-      titleInput.value = file.name.replace(/\.[^.]+$/, "").replace(/_/g, " ");
+      titleInput.value = Array.from(file.name.replace(/\.[^.]+$/, "").replace(/_/g, " ")).slice(0, 29).join("");
+      updateTitleCounter();
     }
   } else {
     byId("up-video-label").textContent = "点击选择或拖拽视频成片到此处";
@@ -1525,9 +1535,11 @@ function resetUploadForm() {
   byId("up-progress").hidden = true;
   byId("up-progress-bar").style.width = "0%";
   setUploadFeedback("");
+  updateTitleCounter();
   populateUploadAccounts();
 }
 
+byId("up-title-input").addEventListener("input", updateTitleCounter);
 bindDropzone(byId("up-video-zone"), byId("up-video"), setVideoFile);
 bindDropzone(byId("up-c34-zone"), byId("up-cover34"), file => setCoverFile("34", file));
 bindDropzone(byId("up-c43-zone"), byId("up-cover43"), file => setCoverFile("43", file));
@@ -1572,6 +1584,13 @@ uploadForm.onsubmit = async event => {
   if (uploadBusy) return;
   if (!uploadState.video) {
     setUploadFeedback("请先选择要上传的视频成片文件", "error");
+    return;
+  }
+  const titleVal = byId("up-title-input").value.trim();
+  const titleLen = Array.from(titleVal).length;
+  if (titleLen >= 30) {
+    setUploadFeedback(`发布标题必须小于 30 字（含字符标点，当前 ${titleLen} 字）`, "error");
+    byId("up-title-input").focus();
     return;
   }
   const form = new FormData();

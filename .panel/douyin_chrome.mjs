@@ -311,6 +311,10 @@ async function cmdPublish(jobPath) {
   if (!title || !String(title).trim()) {
     throw new Error('作品标题为空，请检查发布文案格式');
   }
+  const titleLen = Array.from(String(title).trim()).length;
+  if (titleLen >= 30) {
+    throw new Error(`作品标题必须小于 30 字（含字符标点，当前 ${titleLen} 字），请精简后再发布`);
+  }
   if (!desc || !String(desc).trim()) {
     throw new Error('作品简介正文为空，请检查发布文案格式');
   }
