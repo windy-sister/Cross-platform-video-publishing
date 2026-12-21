@@ -165,3 +165,38 @@ test('两个抖音账号独立使用三档，停止后续不撤回正在处理�
   await page.locator('#batch-result').filter({hasText:'已确认排期 1 / 8'}).waitFor();
   assert.equal(calls.length,1);
 });
+
+test('批量排期支持修改具体时间与默认档期，异常时间拦截且可恢复自动',async t=>{
+  const entries=[0,1,2].map(entry);
+  const {page,calls}=await setup(t,entries);
+  assert.deepEqual(await preview(page,'dy/a'),['12-19 08:00','12-19 14:30','12-19 21:00']);
+  // 1. 修改默认档期第一档为 09:15，自动排期立即同步更新
+  const slotInputs=page.locator('#batch-times .batch-slot-input');
+  await slotInputs.nth(0).fill('09:15');
+  await slotInputs.nth(0).dispatchEvent('change');
+  assert.deepEqual(await page.locator('#batch-plan time').allTextContents(),['12-19 09:15','12-19 21:00','12-20 09:15']);
+  // 2. 单独修改第 2 条的具体时间为 2026-12-19 16:45（距第 1 条 > 6h，且不影响第 1 条自定义外档期）
+  const rowInputs=page.locator('#batch-plan .batch-time-input');
+  await rowInputs.nth(1).fill('2026-12-19T16:45');
+  await rowInputs.nth(1).dispatchEvent('change');
+  assert.equal(await page.locator('#batch-plan time').nth(1).textContent(),'12-19 16:45');
+  assert.equal(await page.isDisabled('#batch-confirm'),false);
+  // 3. 将第 3 条改为过近时间（距 now 仅 1 小时）应拦截确认按钮
+  await rowInputs.nth(2).fill('2026-12-19T06:00');
+  await rowInputs.nth(2).dispatchEvent('change');
+  assert.equal(await page.isDisabled('#batch-confirm'),true);
+  assert.match(await page.locator('#batch-plan .batch-row-msg').nth(2).innerText(),/2 小时 5 分钟/);
+  // 4. 点击第 3 条「恢复自动」应恢复合法排期并允许提交
+  await page.locator('#batch-plan .batch-time-edit button').nth(2).click();
+  assert.equal(await page.isDisabled('#batch-confirm'),false);
+  // 5. 窄屏与宽屏下无横向溢出
+  for (const width of [320,375,768,1280]) {
+    await page.setViewportSize({width,height:760});
+    assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('#batch-dialog,.batch-choice,.batch-time-edit,#batch-times,#batch-plan')].filter(el=>el.scrollWidth>el.clientWidth+2).map(el=>el.className||el.id)),[]);
+  }
+  await page.click('#batch-confirm');
+  await page.locator('#batch-result').filter({hasText:'已确认排期 3 / 3'}).waitFor();
+  assert.equal(calls[0].schedule,'2026-12-19 09:15');
+  assert.equal(calls[1].schedule,'2026-12-19 16:45');
+  assert.equal(calls[2].schedule,'2026-12-20 09:15');
+});

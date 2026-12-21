@@ -215,7 +215,7 @@ function toggleArchive(enabled, publish = false) {
   syncDouyinFilter();
   byId("batch-filter").hidden=!batchMode;
   if (batchMode) fillBatchFilter();
-  byId("selection-note").textContent = batchMode ? "每个账号每天 3 条，按勾选顺序排期" : "整条作品归档到所有适用平台，保留各账号发布记录";
+  byId("selection-note").textContent = batchMode ? "默认每天 3 条自动排期，预览时可修改每条具体时间" : "整条作品归档到所有适用平台，保留各账号发布记录";
   archiveMode = enabled;
   archiveIds.clear();
   archiveFeedback("");
@@ -1088,8 +1088,23 @@ async function refresh() {
   }
 }
 
-// 单账号或混合批量，每个账号独立占用三个档期。
-const batchTimes=["08:00","14:30","21:00"];
+// 单账号或混合批量，默认每个账号独立占用三个档期，也支持修改默认档期与每条具体时间。
+const DEFAULT_BATCH_TIMES=["08:00","14:30","21:00"];
+const BATCH_TIME_RE=/^\d{2}:\d{2}$/;
+const BATCH_STAMP_RE=/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
+const BATCH_TIMES_KEY="workbench.batchTimes";
+function loadBatchTimes() {
+  try {
+    const saved=JSON.parse(localStorage.getItem(BATCH_TIMES_KEY) || "null");
+    if (Array.isArray(saved) && saved.length===3 && saved.every(t=>typeof t==="string" && BATCH_TIME_RE.test(t))) return saved;
+  } catch {}
+  return [...DEFAULT_BATCH_TIMES];
+}
+function saveBatchTimes(times) {
+  try { localStorage.setItem(BATCH_TIMES_KEY, JSON.stringify(times)); } catch {}
+}
+let batchTimes=loadBatchTimes();
+const activeBatchTimes=()=>[...new Set(batchTimes.filter(t=>BATCH_TIME_RE.test(t)))].sort();
 const batchDay=86400000;
 const batchClock = ms => new Date(ms+8*3600000).toISOString().slice(0,16).replace("T"," ");
 const batchMillis = stamp => Date.parse(stamp.replace(" ","T")+"+08:00");
@@ -1155,27 +1170,75 @@ function batchCalendar(entries) {
     const account=a.name==="微信视频号" ? "wx/"+(a.status.match(/^(.*?)\s+(?:已排期|已发布|已发表|已提交|发布中|待核验|审核中)/)?.[1] || entry.suggestedWechat || "") : a.name;
     add(batchName(entry),account,stamp);
   }
+  function hasExact(target,stamp) {
+    const account=target.dy ? target.field : target.id;
+    const keys=target.dy ? [account] : [account,"wx/"];
+    return keys.some(key=>taken.has(key+"|"+stamp));
+  }
+  function softWarnings(target,stamp) {
+    const warns=[];
+    const account=target.dy ? target.field : target.id;
+    const keys=target.dy ? [account] : [account,"wx/"];
+    const count=keys.reduce((n,key)=>n+(dates.get(key+"|"+stamp.slice(0,10))?.size || 0),0);
+    if (count>=3) warns.push("该账号当日已达或超过 3 条");
+    if (target.dy && (accounts.get(account)||[]).some(ms=>Math.abs(ms-batchMillis(stamp))<=6*3600000)) {
+      warns.push("距同账号其他排期不足 6 小时");
+    }
+    return warns;
+  }
   function available(target,stamp) {
     const account=target.dy ? target.field : target.id;
     const keys=target.dy ? [account] : [account,"wx/"];
     const count=keys.reduce((n,key)=>n+(dates.get(key+"|"+stamp.slice(0,10))?.size || 0),0);
-    if (count>=3 || keys.some(key=>taken.has(key+"|"+stamp))) return false;
+    if (count>=3 || hasExact(target,stamp)) return false;
     return !target.dy || !(accounts.get(account)||[]).some(ms=>Math.abs(ms-batchMillis(stamp))<=6*3600000);
   }
-  return {add,available};
+  return {add,available,hasExact,softWarnings};
+}
+
+function validateCustomSchedule(target,stamp,now,calendar) {
+  if (!stamp || !BATCH_STAMP_RE.test(stamp)) return {error:"请选择具体的日期和时间",warns:[]};
+  const ms=batchMillis(stamp);
+  if (!Number.isFinite(ms)) return {error:"时间格式无效",warns:[]};
+  const minLead=target.dy ? 125 : 10;
+  if (ms<now+minLead*60000) {
+    return {error:target.dy ? "抖音定时需至少提前 2 小时 5 分钟" : "视频号定时需至少提前 10 分钟",warns:[]};
+  }
+  if (ms>now+14*batchDay) return {error:"定时时间需在未来 14 天内",warns:[]};
+  if (calendar.hasExact(target,stamp)) return {error:"与同账号已有排期时间重复",warns:[]};
+  return {error:"",warns:calendar.softWarnings(target,stamp)};
 }
 
 function planBatch(rows,pool,date) {
   const calendar=batchCalendar(pool.entries);
   const now=Date.parse(pool.now);
   const start=batchMillis(date+" 00:00");
+  const slots=activeBatchTimes();
   const cursors=new Map();
   for (const row of rows) {
+    row.error="";
+    row.warn="";
     row.schedule="";
+  }
+  // 第一轮：先校验并锁定用户手动指定的具体时间，让其余自动排期自动避让
+  for (const row of rows) {
+    if (!row.custom || !row.target) continue;
+    const stamp=(row.customSchedule || "").trim();
+    const {error,warns}=validateCustomSchedule(row.target,stamp,now,calendar);
+    row.schedule=stamp;
+    row.error=error;
+    if (!error) {
+      row.warn=warns.join("，");
+      calendar.add(batchName(row.entry),row.target.dy ? row.target.field : row.target.id,stamp);
+    }
+  }
+  // 第二轮：对其余未自定义的作品按默认档期自动顺排
+  for (const row of rows) {
+    if (row.custom) continue;
     if (!row.target || !Number.isFinite(start)) continue;
     const threshold=Math.max(cursors.get(row.target.id)||now,now+(row.target.dy ? 135 : 20)*60000);
     for (let day=start;day<=now+14*batchDay && !row.schedule;day+=batchDay) {
-      for (const time of batchTimes) {
+      for (const time of slots) {
         const stamp=batchClock(day).slice(0,10)+" "+time;
         const ms=batchMillis(stamp);
         if (ms<threshold || ms>now+14*batchDay || !calendar.available(row.target,stamp)) continue;
@@ -1194,22 +1257,71 @@ function batchHint(text,error=false) {
   batchNotice.textContent=text;
   batchNotice.dataset.error=String(error);
 }
+function renderBatchSlotBar() {
+  const bar=byId("batch-times");
+  const title=node("span","","默认档期（每天 3 条 · 含周末）");
+  const list=node("div","batch-slot-list");
+  const inputs=batchTimes.map((val,idx)=>{
+    const input=node("input","batch-slot-input");
+    input.type="time";
+    input.value=val;
+    input.setAttribute("aria-label","默认档期 "+(idx+1));
+    input.onchange=()=>{
+      if (!BATCH_TIME_RE.test(input.value)) {
+        input.value=batchTimes[idx];
+        return;
+      }
+      batchTimes[idx]=input.value;
+      saveBatchTimes(batchTimes);
+      resetBtn.hidden=batchTimes.every((t,i)=>t===DEFAULT_BATCH_TIMES[i]);
+      updateBatchPlan();
+    };
+    return input;
+  });
+  const resetBtn=control("恢复默认","mini-chip",()=>{
+    batchTimes=[...DEFAULT_BATCH_TIMES];
+    saveBatchTimes(batchTimes);
+    inputs.forEach((inp,i)=>{ inp.value=batchTimes[i]; });
+    resetBtn.hidden=true;
+    updateBatchPlan();
+  });
+  resetBtn.hidden=batchTimes.every((t,i)=>t===DEFAULT_BATCH_TIMES[i]);
+  list.append(...inputs,resetBtn);
+  bar.replaceChildren(title,list);
+}
 function updateBatchPlan() {
   planBatch(batchRows,snapshot,batchDate.value);
   for (const row of batchRows) {
-    row.time.textContent=row.schedule ? row.schedule.slice(5) : row.target ? "暂无档期" : "待选账号";
+    row.time.textContent=row.schedule ? row.schedule.slice(5) : row.target ? (row.custom ? "待设时间" : "暂无档期") : "待选账号";
     row.time.title=row.schedule;
+    row.time.dataset.error=String(Boolean(row.error));
+    if (row.timeInput) {
+      row.timeInput.disabled=!row.target;
+      const expected=row.schedule ? row.schedule.replace(" ","T") : "";
+      if (!row.custom && row.timeInput.value!==expected) row.timeInput.value=expected;
+    }
+    if (row.resetBtn) row.resetBtn.hidden=!row.custom;
+    if (row.msgEl) {
+      const text=row.error || (row.warn ? "提示："+row.warn : "");
+      row.msgEl.hidden=!text;
+      row.msgEl.textContent=text;
+      row.msgEl.dataset.error=String(Boolean(row.error));
+    }
   }
   const missing=batchRows.filter(r=>!r.target).length;
+  const hasError=batchRows.some(r=>Boolean(r.error));
   const noSlot=batchRows.some(r=>!r.schedule);
-  const days=new Set(batchRows.map(r=>r.schedule.slice(0,10)));
-  const invalid=!batchDate.value || !batchDate.validity.valid;
-  batchConfirm.disabled=invalid || noSlot || !batchRows.length || batchRunning;
+  const hasAuto=batchRows.some(r=>!r.custom);
+  const hasWarn=batchRows.some(r=>Boolean(r.warn));
+  const days=new Set(batchRows.filter(r=>r.schedule).map(r=>r.schedule.slice(0,10)));
+  const invalid=hasAuto && (!batchDate.value || !batchDate.validity.valid);
+  batchConfirm.disabled=invalid || missing>0 || noSlot || hasError || !batchRows.length || batchRunning;
   batchConfirm.textContent="确认定时发布（"+batchRows.length+" 条）";
   if (invalid) batchHint("请选择今后 14 天内的开始日期",true);
   else if (missing) batchHint("还有 "+missing+" 条待选账号。仅列出该作品允许且未提交的账号。");
-  else if (noSlot) batchHint("未来 14 天可用档期不足，请提前开始日期或减少作品。",true);
-  else batchHint("共 "+days.size+" 天，确认后将逐条上传并在平台设定时间。"+(batchRows.some(r=>r.target.dy)?"抖音将勾选 AI 声明。":"")+"完成前请保持工作台打开。");
+  else if (hasError) batchHint("部分具体时间不符合平台要求或存在冲突，请调整标红项。",true);
+  else if (noSlot) batchHint("未来 14 天可用档期不足，请提前开始日期、手动设置具体时间或减少作品。",true);
+  else batchHint("共 "+days.size+" 天，确认后将逐条上传并在平台设定时间。"+(batchRows.some(r=>r.target.dy)?"抖音将勾选 AI 声明。":"")+(hasWarn?"含自定义间隔/数量提示，将按所设具体时间排期。":"")+"完成前请保持工作台打开。");
 }
 
 function openBatchPlan() {
@@ -1217,13 +1329,14 @@ function openBatchPlan() {
   const entries=new Map(visibleEntries.map(e=>[e.id,e]));
   batchRows=Array.from(archiveIds,id=>entries.get(id)).filter(Boolean).map(entry=>{
     const choices=batchTargets(entry);
-    return {entry,choices,target:batchFilter.value ? choices.find(t=>t.id===batchFilter.value) : choices.length===1 ? choices[0] : null};
+    return {entry,choices,target:batchFilter.value ? choices.find(t=>t.id===batchFilter.value) : choices.length===1 ? choices[0] : null,
+      custom:false,customSchedule:"",error:"",warn:""};
   });
   const now=Date.parse(snapshot.now);
   if (!Number.isFinite(now)) return archiveFeedback("无法读取工作台时间，请刷新后再试",true);
   batchDate.min=batchDate.value=batchClock(now).slice(0,10);
   batchDate.max=batchClock(now+14*batchDay).slice(0,10);
-  byId("batch-times").textContent="每个账号每天 3 条　"+batchTimes.join("  ·  ")+"　含周末";
+  renderBatchSlotBar();
   const targets=new Map(batchRows.flatMap(r=>r.choices).map(t=>[t.id,t]));
   batchAccount.replaceChildren(new Option("逐条选择",""),...[...targets.values()].map(t=>new Option(t.label,t.id)));
   batchAccount.value=batchFilter.value;
@@ -1249,7 +1362,28 @@ function openBatchPlan() {
     row.time=node("time");
     if (single) choice.append(node("span","batch-file",row.entry.videos[0].name),row.time);
     else choice.append(select,row.time);
-    body.append(title,choice);
+    const editRow=node("div","batch-time-edit");
+    const timeLabel=node("span","batch-time-label","具体时间");
+    const timeInput=row.timeInput=node("input","batch-time-input");
+    timeInput.type="datetime-local";
+    timeInput.setAttribute("aria-label","具体发布时间 "+row.entry.title);
+    const onTimeEdit=()=>{
+      row.custom=true;
+      row.customSchedule=timeInput.value ? timeInput.value.replace("T"," ") : "";
+      updateBatchPlan();
+    };
+    timeInput.oninput=onTimeEdit;
+    timeInput.onchange=onTimeEdit;
+    const resetBtn=row.resetBtn=control("恢复自动","mini-chip",()=>{
+      row.custom=false;
+      row.customSchedule="";
+      updateBatchPlan();
+    });
+    resetBtn.hidden=true;
+    editRow.append(timeLabel,timeInput,resetBtn);
+    const msgEl=row.msgEl=node("p","batch-row-msg");
+    msgEl.hidden=true;
+    body.append(title,choice,editRow,msgEl);
     card.append(cover,body);
     return card;
   }));
@@ -1309,8 +1443,8 @@ async function checkBatch(rows) {
       throw new Error("《"+entry.title+"》素材、账号或发布状态已变化，请重新选择。");
     }
     const dt=batchMillis(schedule);
-    if (!Number.isFinite(dt) || dt<now+(target.dy?125:10)*60000 || dt>now+14*batchDay ||
-        !calendar.available(target,schedule)) {
+    const conflict=row.custom ? calendar.hasExact(target,schedule) : !calendar.available(target,schedule);
+    if (!Number.isFinite(dt) || dt<now+(target.dy?125:10)*60000 || dt>now+14*batchDay || conflict) {
       throw new Error("《"+entry.title+"》原定时间已冲突或过近，请重新预览排期。");
     }
     calendar.add(batchName(entry),target.dy ? target.field : target.id,schedule);

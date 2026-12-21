@@ -367,13 +367,21 @@ body:has(.details[open]) {overflow:hidden}
 .archive-bar:has(#batch-filter:not([hidden])) {flex-wrap:wrap}
 .batch-settings label {display:grid;gap:6px;color:var(--muted);font-size:13px;min-width:0}
 #batch-dialog :is(input,select) {border:1px solid #dbe0e8;background:white;border-radius:8px;padding:8px;color:var(--text);width:100%;min-width:0;font-size:13px}
-#batch-times {margin:0 22px 10px;border-radius:9px;background:var(--soft);padding:10px 12px;color:#234eb8;font-size:13px}
+#batch-times {margin:0 22px 10px;border-radius:9px;background:var(--soft);padding:10px 12px;color:#234eb8;font-size:13px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.batch-slot-list {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#batch-dialog .batch-slot-input {width:auto;min-width:86px;padding:4px 7px;font-size:12.5px;border-color:#c6d7fb;background:white;color:#1e3a8a}
 #batch-plan {overflow:auto;flex:1;min-height:90px;padding:0 22px}
 .batch-item {display:grid;grid-template-columns:54px minmax(0,1fr);gap:12px;padding:15px 0;border-bottom:1px solid var(--line)}
 .batch-item img {width:54px;aspect-ratio:3/4;object-fit:cover;border-radius:7px}
 .batch-item strong {display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;font-size:14px}
 .batch-choice {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;margin-top:9px}
-.batch-choice time {color:var(--blue);font-size:13px;font-weight:600}
+.batch-choice time {color:var(--blue);font-size:13px;font-weight:600;white-space:nowrap}
+.batch-choice time[data-error=true] {color:#c62d42}
+.batch-time-edit {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.batch-time-label {font-size:12px;color:var(--muted);white-space:nowrap}
+#batch-dialog .batch-time-input {flex:1 1 168px;width:auto;min-width:0;max-width:100%;padding:6px 8px;font-size:12.5px}
+.batch-row-msg {margin:6px 0 0;font-size:12px;color:#954c0c;line-height:1.4}
+.batch-row-msg[data-error=true] {color:#c62d42;font-weight:500}
 .batch-file {color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .batch-item:has(.batch-file) {align-items:center}
 #batch-account:disabled {opacity:1;background:#f6f8fc;color:var(--text)}
