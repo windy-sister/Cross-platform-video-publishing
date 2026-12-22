@@ -16,23 +16,8 @@ def planes(s):
         raise ValueError('跟拍视差比例应为 0 < far_factor < rail_factor ≤ 1')
     return middle,near,far,rail
 
-def cruise(s):
-    """Projected motion for ordinary side tracking. Preserve explicit speeds and road tests."""
-    if s.get('kind') not in ('drive','wind') or 'speed' in s or s.get('road_test') or s.get('track',1)!=1:
-        return
-    if not s.get('wheels'):return
-    view=str(s.get('car_view',''))
-    facing=s.get('facing','left' if view=='side_left' or '朝左' in view or '向左' in view else 'right')
-    if facing not in ('left','right'):raise ValueError('facing 应为 left 或 right')
-    r=s['wheels'][0][2]*s.get('width',890)
-    s['speed']=round((-1 if facing=='left' else 1)*(2*pi)*r*6.6)
-    s.setdefault('far_factor',.008)
-    s.setdefault('bounce',0)
-    s.setdefault('cruise_blur',True)
-
 def validate(s):
     if s['kind'] not in ('wind','drive'):return
-    cruise(s)
     planes(s)
     if s.get('moving_road') is False and s.get('track',1) and s.get('speed',0):
         raise ValueError('跟拍必须联动背景，固定机位使用 track=0，停车使用 speed=0')

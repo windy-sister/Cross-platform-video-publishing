@@ -294,7 +294,10 @@ def draw_body(s,root,f,u,hide=False):
     elif k=='flow':flow(page.d,s,q,f)
     elif k=='custom':load_custom(str(root),s['module'])(page.im,page.d,u,n,f,s)
     director.layers(page.im,s,root,u,image,'front',hide)
-    if s.get('overlay_module'):load_custom(str(root),s['overlay_module'])(page.im,page.d,u,n,f,s)
+    if s.get('overlay_module'):
+        from vehicle_link import pose
+        arg=dict(s,_pose=pose(s,u,image(root/s['car'],True).size)) if k in ('drive','wind') else s
+        load_custom(str(root),s['overlay_module'])(page.im,page.d,u,n,f,arg)
     if s.get('foreground'):
         front=image(root/s['foreground'],True)
         check(front.size==(1080,1920),'前景需为 1080×1920，按原坐标合成')

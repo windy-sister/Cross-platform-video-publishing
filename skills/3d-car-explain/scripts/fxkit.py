@@ -37,6 +37,38 @@ W, H = 1080, 1920
 FPS = 24
 EXE = imageio_ffmpeg.get_ffmpeg_exe()
 
+# 接入 2D/3D 通用运动与速度核心（与 2d-car-explain 共享同一份车速、机械速度与 3D 零掉帧采样器）
+_SHARED_DIR = Path(__file__).resolve().parents[2] / "_shared"
+if _SHARED_DIR.is_dir() and str(_SHARED_DIR) not in sys.path:
+    sys.path.insert(0, str(_SHARED_DIR))
+try:
+    import motion_core as _mc
+    WHEEL_RPS = _mc.WHEEL_RPS
+    MECH_SPEED = _mc.MECH_SPEED
+    cruise_speed = _mc.vehicle_cruise_speed
+    wheel_blur = _mc.wheel_blur_deg
+    sample_seq_frame = _mc.sample_seq_frame
+    check_seq_smoothness = _mc.check_seq_smoothness
+    validate_delivery_limits = _mc.validate_delivery_limits
+except Exception:
+    _mc = None
+    WHEEL_RPS = {"slow": 2.4, "city": 5.4, "cruise": 6.6, "highway": 8.0}
+    MECH_SPEED = {"piston_hz": 2.2, "gear_dps": 168.0, "flow_px_s": 220.0, "clutch_snap_s": 0.28, "valve_snap_s": 0.22, "metric_ramp_s": 0.52}
+    def cruise_speed(r_px, mode="cruise", facing="right"):
+        return (-1.0 if facing == "left" else 1.0) * round(WHEEL_RPS.get(mode, 6.6) * 2.0 * math.pi * max(8.0, float(r_px)))
+    def wheel_blur(speed_px_s, r_px, fps=FPS):
+        step_deg = abs(math.degrees((abs(float(speed_px_s)) / max(1, fps)) / max(8.0, float(r_px))))
+        return min(26.0, max(0.0, step_deg * 0.26))
+    def sample_seq_frame(seq_dir, frame_idx, mode="loop", subframe_blend=True):
+        files = sorted(Path(seq_dir).glob("f_*.png"))
+        n = len(files)
+        i = int(round(frame_idx)) % n if mode == "loop" else max(0, min(n - 1, int(round(frame_idx))))
+        return Image.open(files[i]).convert("RGBA")
+    def check_seq_smoothness(baked_frames, scene_duration_sec, fps=FPS, min_eff_fps=20.0):
+        return float(baked_frames) / max(0.1, float(scene_duration_sec))
+    def validate_delivery_limits(title, description, duration_sec=None, hashtags=None):
+        return []
+
 # ============================================================
 # 1. 色彩（N70 为主，i8 补充）
 # ============================================================
@@ -1818,6 +1850,16 @@ class VehicleKit:
         strip.putalpha(Image.fromarray(np.clip(a_arr * grad, 0, 255).astype(np.uint8), "L"))
         strip = strip.filter(ImageFilter.GaussianBlur(3.2))
         im.paste(strip, (x0, round(ground_y - 3)), strip)
+
+    def cruise_speed(self, tw, mode="cruise", facing="right"):
+        """返回与 2D 引擎同源的行驶速度（px/s，默认 6.6 圈/秒）。"""
+        _, _, _, _, rout = self._side_pack(int(tw))
+        return cruise_speed(rout, mode=mode, facing=facing)
+
+    def wheel_blur(self, speed_px_s, tw):
+        """返回与 2D 引擎同源的单向顺时针径向动模糊角度（度）。"""
+        _, _, _, _, rout = self._side_pack(int(tw))
+        return wheel_blur(speed_px_s, rout, fps=FPS)
 
     def side(self, im, cx, ground_y, tw, dist=0.0, blur=0.0, sweep=False, pitch=0.0, reflect=0.15):
         """正侧面。按 N70/i8 逻辑：将独立整轮（含完整橡胶胎壁+轮辐）在全分辨率上先旋转再 LANCZOS 缩放，

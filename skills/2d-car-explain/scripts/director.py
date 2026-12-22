@@ -89,6 +89,18 @@ def validate(plan,root):
             wheels=s.get('wheels',[])
             check(len(wheels)>=2 and all(len(w)==3 and 0<w[2]<=min(w[0],w[1],1-w[0],1-w[1]) for w in wheels),'轮心与半径为合成车层宽度、车层高度、车层宽度的归一值')
             check(s.get('width',890)>0 and 0<=s.get('track',1)<=1,'车宽或跟拍比例错误')
+            if 'speed' not in s:
+                w_px=s.get('width',890)
+                r_px=sum(w[2]*w_px for w in wheels)/len(wheels)
+                try:
+                    import sys as _sys
+                    _shared=str(Path(__file__).resolve().parents[2]/'_shared')
+                    if _shared not in _sys.path: _sys.path.insert(0,_shared)
+                    import motion_core as _mc
+                    s['speed']=_mc.vehicle_cruise_speed(r_px,mode=s.get('speed_mode','cruise'),facing=s.get('facing','right'))
+                except Exception:
+                    sign=-1 if s.get('facing')=='left' else 1
+                    s['speed']=sign*round(6.6*2*pi*r_px)
             speed=s.get('speed',0)
             if isinstance(speed,list):
                 check(len(speed)>=2 and speed[0][0]==0 and speed[-1][0]==n and all(a[0]<b[0] for a,b in zip(speed,speed[1:])),'速度曲线应覆盖 0 到 frames，按帧递增')

@@ -27,8 +27,8 @@ def xray_window(
     roi: tuple[float, float, float, float] = (0.24, 0.20, 0.76, 0.82),
     reveal: float = 1.0,
     tint: str = "#071B26",
-    rim: str = MINT,
-    feather: int = 10,
+    rim: str | None = None,
+    feather: int = 24,
 ) -> tuple[int, int, int, int]:
     """在真实透明车层指定区域打开羽化半透明透视窗，保留车体轮廓、轮拱与接地参照。
     返回画布上的窗口像素坐标 (wx0, wy0, wx1, wy1)，便于紧接着在窗口内绘制内部机构。
@@ -65,25 +65,29 @@ def pip_card(
     sub_im: Image.Image,
     box: tuple[int, int, int, int],
     tag: str = "",
-    border: str = MINT,
-    radius: int = 18,
+    border: str | None = None,
+    radius: int = 24,
 ):
-    """主副画面同屏联动窗（如：主画面实车过坎/倒车 + 副画面电机泵油/方向盘折叠同步回放）。"""
+    """无外框主副画面同屏联动区（默认柔和羽化暗底融合，禁用生硬方框包围机械构造）。"""
     x0, y0, x1, y1 = [round(v) for v in box]
     w, h = max(16, x1 - x0), max(16, y1 - y0)
-    # 柔和投影
-    sh = Image.new("RGBA", (w + 28, h + 28), (0, 0, 0, 0))
-    ImageDraw.Draw(sh).rounded_rectangle((14, 14, 14 + w, 14 + h), radius=radius, fill=(0, 7, 12, 165))
-    sh = sh.filter(ImageFilter.GaussianBlur(8))
-    im.paste(sh, (x0 - 10, y0 - 8), sh)
+    # 柔和无框径向羽化暗晕托底，避免机械部件被生硬方框包围
+    glow = Image.new("RGBA", (w + 72, h + 72), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse((10, 10, w + 62, h + 62), fill=(3, 12, 20, 185))
+    glow = glow.filter(ImageFilter.GaussianBlur(24))
+    im.paste(glow, (x0 - 36, y0 - 36), glow)
 
     content = sub_im.convert("RGBA").resize((w, h), Image.Resampling.LANCZOS)
-    mask = Image.new("L", (w, h), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=radius, fill=255)
-    im.paste(content, (x0, y0), mask)
-    d.rounded_rectangle((x0, y0, x1, y1), radius=radius, outline=border, width=3)
+    fmask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(fmask).rounded_rectangle((6, 6, w - 7, h - 7), radius=max(18, min(w, h) // 5), fill=255)
+    fmask = fmask.filter(ImageFilter.GaussianBlur(10))
+    ca = ImageChops.multiply(content.getchannel("A"), fmask)
+    content.putalpha(ca)
+    im.paste(content, (x0, y0), content)
+    if border:
+        d.rounded_rectangle((x0, y0, x1, y1), radius=radius, outline=border, width=2)
     if tag:
-        label(d, (x0 + x1) * 0.5, y0 - 26, tag, 30, max(120, w), border, "mm")
+        label(d, (x0 + x1) * 0.5, y0 - 22, tag, 32, max(160, w + 40), MINT, "mm")
 
 
 def mesh_pair_angles(teeth_driver: int, teeth_driven: int, driver_rad: float) -> tuple[float, float]:
@@ -237,7 +241,6 @@ def hydraulic_chamber(
         studio.rod(im, cx, tip_y, rod_w, round(rod_len + 4), brass=False, rounding=3)
 
     studio.rod(im, cx, py - p_h * 0.5, ix1 - ix0, p_h, brass=True, rounding=5)
-    d.rounded_rectangle((x0, y0, x1, y1), radius=14, outline=MINT, width=2)
     return (cx, tip_y)
 
 
