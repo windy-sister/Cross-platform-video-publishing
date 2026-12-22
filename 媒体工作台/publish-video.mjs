@@ -155,6 +155,16 @@ const goHome = async () => {
   })()`).catch(() => {});
   await sleep(1500);
 };
+const cdpNavigatePlatform = async () => {
+  c.contexts.clear();
+  await race(c.send('Page.navigate', { url: 'https://channels.weixin.qq.com/platform' }), 15000, 'navigate-platform');
+  await sleep(3000);
+  await waitUntil(async () => {
+    const r = await evalIn(null, 'document.readyState').catch(() => null);
+    return r?.value === 'complete';
+  }, 15000, 400);
+  await sleep(1000);
+};
 await goHome();
 const who2 = await checkAccount();
 T('打开发表页前账号复核: ' + JSON.stringify(who2));
@@ -263,9 +273,8 @@ await checkUpload(async () => {
     await upload.upload();
   } catch (err) {
     if (!/未显示上传信号/.test(err.message)) throw err;
-    T('视频上传控件无响应，返回首页重新打开发表页重试一次…');
-    await goHome();
-    await sleep(1500);
+    T('视频上传控件无响应，硬刷新首页并重新打开发表页重试一次…');
+    await cdpNavigatePlatform();
     ctx = await openCreateForm();
     upload = buildUpload(ctx);
     await upload.upload();

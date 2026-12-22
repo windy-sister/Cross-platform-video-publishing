@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process';
 import {applyCovers, finishCaption, getPublishPage, readCovers, waitForVideoUpload} from './douyin_covers.mjs';
 import {checkVideo} from '../媒体工作台/check-video.mjs';
 import {prepareLocationPrivacy,verifyLocationPrivacy} from './douyin_privacy.mjs';
-import {checkAccount, checkDuplicate, fillCopy, appendTopics, verifyCopy, hasAiDeclaration, verifyForm, submitButton, videoInput, MANAGE_URL, UPLOAD_URL} from './douyin_publish.mjs';
+import {checkAccount, checkDuplicate, fillCopy, appendTopics, verifyCopy, hasAiDeclaration, verifyForm, submitButton, videoInput, setLocalVideoFile, MANAGE_URL, UPLOAD_URL} from './douyin_publish.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const nowStr = () => new Date().toTimeString().slice(0, 8);
@@ -382,11 +382,11 @@ async function cmdPublish(jobPath) {
     // 3. 跳转上传页并注入视频
     await cdp.send('Page.navigate', { url: UPLOAD_URL });
     await page.waitForURL(url=>url.origin+url.pathname===UPLOAD_URL,{waitUntil:'commit',timeout:20000});
-    const fileInput = await videoInput(page);
+    await videoInput(page);
     await verifyLocationPrivacy(cdp);
     verifyVideo();
     log('正在注入成片文件开始上传…');
-    await fileInput.setInputFiles(videoPath,{timeout:30000});
+    await setLocalVideoFile(cdp, videoPath);
 
     let started = false;
     for (let i = 0; i < 20; i++) {

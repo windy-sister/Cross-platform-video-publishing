@@ -1,5 +1,8 @@
+import path from 'node:path';
+
 export const MANAGE_URL = 'https://creator.douyin.com/creator-micro/content/manage';
 export const UPLOAD_URL = 'https://creator.douyin.com/creator-micro/content/post/video';
+const VIDEO_INPUT_SELECTOR = 'input[type=file]:is([accept*="video" i],[accept*="mp4" i],[accept*="mov" i],[accept*="webm" i]):enabled';
 const delay = ms => new Promise(resolve=>setTimeout(resolve,ms));
 
 export function checkAccount(actual, expected) {
@@ -132,12 +135,33 @@ export async function checkDuplicate(page,title,{timeout=16000,settle=1500,verif
 
 // 图片控件可能先于视频控件挂载，不能把成片写入第一个任意文件框。
 export async function videoInput(page,timeout=20000) {
-  const field=page.locator('input[type=file]:is([accept*="video" i],[accept*="mp4" i],[accept*="mov" i],[accept*="webm" i]):enabled');
+  const field=page.locator(VIDEO_INPUT_SELECTOR);
   await field.waitFor({state:'attached',timeout}).catch(()=>{
     throw new Error('未找到唯一可用的视频上传控件，已停止上传');
   });
   if (page.url().split(/[?#]/)[0]!==UPLOAD_URL) throw new Error('已离开抖音视频上传页');
   return field;
+}
+
+// 本地 Chrome 经 connectOverCDP 连接时，Playwright locator.setInputFiles 对超过 50MB 的文件会报错。
+// 直接通过本机 CDP DOM.setFileInputFiles 注入路径，可突破 50MB 上限且不占内存。
+export async function setLocalVideoFile(cdp,videoPath) {
+  const resolved=path.resolve(videoPath);
+  await cdp.send('DOM.enable').catch(()=>{});
+  const evalRes=await cdp.send('Runtime.evaluate',{
+    expression:`(() => {
+      const inputs=[...document.querySelectorAll(${JSON.stringify(VIDEO_INPUT_SELECTOR)})];
+      return inputs.length===1 ? inputs[0] : null;
+    })()`,
+    returnByValue:false,
+  });
+  const objectId=evalRes?.result?.objectId;
+  if (!objectId) throw new Error('未找到唯一可用的视频上传控件，已停止上传');
+  try {
+    await cdp.send('DOM.setFileInputFiles',{files:[resolved],objectId});
+  } finally {
+    await cdp.send('Runtime.releaseObject',{objectId}).catch(()=>{});
+  }
 }
 
 export async function hasAiDeclaration(page) {

@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
-import {MANAGE_URL,UPLOAD_URL,checkDuplicate,checkAccount,fillCopy,appendTopics,verifyCopy,verifyForm,submitButton,videoInput} from '../../.panel/douyin_publish.mjs';
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {MANAGE_URL,UPLOAD_URL,checkDuplicate,checkAccount,fillCopy,appendTopics,verifyCopy,verifyForm,submitButton,videoInput,setLocalVideoFile} from '../../.panel/douyin_publish.mjs';
 
 async function offline(t,url) {
   const browser=await chromium.launch({channel:'chrome',headless:true,args:['--host-resolver-rules=MAP * ~NOTFOUND']});
@@ -141,6 +144,14 @@ test('抖音账号、文案、话题、定时时间及禁用按钮复核，模�
   await assert.rejects(videoInput(page,350),/视频上传控件/);
   await page.evaluate(()=>setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<input type=file hidden accept=".MP4">'),120));
   assert.equal(await (await videoInput(page,1500)).getAttribute('accept'),'.MP4');
+  // 验证经 CDP 直接注入本机视频路径（绕过 Playwright connectOverCDP 的 50MB 限制）
+  const dir=mkdtempSync(path.join(tmpdir(),'dy-cdp-file-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const sample=path.join(dir,'测试大视频.mp4');
+  writeFileSync(sample,Buffer.alloc(32));
+  const cdp=await page.context().newCDPSession(page);
+  await setLocalVideoFile(cdp,sample);
+  assert.equal(await page.locator('input[accept=".MP4"]').evaluate(el=>el.files[0]?.name),'测试大视频.mp4');
   checkAccount('demoA','抖音 @demoA');
   assert.throws(()=>checkAccount('demoA2','抖音 @demoA'),/不匹配/);
   await page.setContent('<input placeholder="填写作品标题" value="测试标题"><div class="editor-comp-publish" contenteditable="true">正文<br>#话题</div>'+
