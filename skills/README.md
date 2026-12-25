@@ -6,6 +6,7 @@
 | --- | --- |
 | [3d-car-explain](3d-car-explain/SKILL.md) | 汽车机械解说与三维透视 |
 | [2d-car-explain](2d-car-explain/SKILL.md) | 036 汽车图文解说与纯二维动效 |
+| [auto-debut-brief](auto-debut-brief/SKILL.md) | 新车快评与海外实拍横屏混剪 |
 | [auto-biz-infographic](auto-biz-infographic/SKILL.md) | 汽车商业复盘与 Remotion 信息图 |
 | [auto-shatter](auto-shatter/SKILL.md) | 汽车结构拆解与三维动画 |
 | [auto-owner-narrative](auto-owner-narrative/SKILL.md) | 第一人称车主叙事与双画面剪辑 |

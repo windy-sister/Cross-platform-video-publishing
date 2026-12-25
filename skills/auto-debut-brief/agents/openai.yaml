@@ -1,0 +1,4 @@
+interface:
+  display_name: "新车快评 · 车型与观点"
+  short_description: "拆解新车选题，写原创口播，定稿后以海外实拍视频为主做横屏快评"
+  default_prompt: "用 $auto-debut-brief 核对这款新车的消息，选最值得讲的一处变化，写标题和完整原创口播稿供我审阅。"
