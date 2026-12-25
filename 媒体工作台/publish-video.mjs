@@ -526,15 +526,32 @@ async function selectNativeTime(want) {
     if (timeInput && visible(timeInput)) await triggerClick(timeInput, '时间输入框');
     else if (clock?.querySelector('dt')) await triggerClick(clock.querySelector('dt'), '时间菜单');
   }
+  await pause(200);
+  const hm = pad2(hour) + ':' + pad2(minute);
   const hasWeuiCols = Boolean(one('ol.weui-desktop-picker__time__hour'));
   if (hasWeuiCols) {
     for (const [column, n] of [['hour', hour], ['minute', minute]]) {
       const target = [...document.querySelectorAll('ol.weui-desktop-picker__time__' + column + ' li')]
         .find(el => visible(el) && /^\d+$/.test(el.innerText.trim()) && Number(el.innerText.trim()) === n);
+      if (target) {
+        const list = target.parentElement;
+        if (list && list.scrollHeight > list.clientHeight) {
+          list.scrollTop = Math.max(0, target.offsetTop - Math.round(list.clientHeight / 3));
+          await pause(120);
+        }
+      }
       await triggerClick(target, column === 'hour' ? '预约小时' : '预约分钟');
     }
+    // 若点选列表后时间框仍未更新到目标时分，兜底直接写入时间输入框
+    if (timeInput && visible(timeInput) && !timeInput.readOnly && !timeInput.disabled && (timeInput.value || '').trim() !== hm) {
+      timeInput.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(timeInput, hm);
+      timeInput.dispatchEvent(new Event('input', { bubbles: true }));
+      timeInput.dispatchEvent(new Event('change', { bubbles: true }));
+      timeInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await pause(260);
+    }
   } else if (timeInput && visible(timeInput) && !timeInput.readOnly && !timeInput.disabled) {
-    const hm = pad2(hour) + ':' + pad2(minute);
     timeInput.focus();
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(timeInput, hm);
     timeInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -548,7 +565,7 @@ async function selectNativeTime(want) {
   if (active && typeof active.blur === 'function') active.blur();
   const safeBlank = document.querySelector('.form-item .label');
   if (safeBlank) safeBlank.click();
-  await pause(260);
+  await pause(300);
 }
 
 function nativeMinute(value) {
@@ -635,15 +652,33 @@ if (EFFECTIVE_MODE === 'sched') {
   if (!mode?.value) fail('微信页面没有可用的定时发表选项，未提交');
   await waitUntil(async()=>Boolean((await evalIn(ctx,'('+readNativeTime.toString()+')()'))?.value),6000);
   if (copy.schedAt) {
-    const result=await evalIn(ctx,'('+selectNativeTime.toString()+')('+JSON.stringify(copy.schedText)+').then(()=>true).catch(e=>e.message)');
-    if(result?.value!==true) {
-      await shot('915-sched-fail.png');
-      fail('微信预约选择失败：'+(result?.value || '控件没有响应')+'，未提交');
+    let lastErr = '';
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const result = await evalIn(ctx, '(' + selectNativeTime.toString() + ')(' + JSON.stringify(copy.schedText) + ').then(()=>true).catch(e=>e.message)');
+      if (result?.value !== true) {
+        lastErr = result?.value || '控件没有响应';
+      } else {
+        lastErr = '';
+      }
+      schedTime = (await evalIn(ctx, '(' + readNativeTime.toString() + ')()'))?.value || '';
+      if (!lastErr && schedTime && nativeMinute(schedTime) === copy.schedText) break;
+      if (attempt < 3) {
+        T(`预约时间未生效（当前「${schedTime || '空'}」，目标「${copy.schedText}」${lastErr ? '，原因：' + lastErr : ''}），重试设置（第 ${attempt + 1} 次）…`);
+        await sleep(600);
+      }
     }
+    if (lastErr) {
+      await shot('915-sched-fail.png');
+      fail('微信预约选择失败：' + lastErr + '，未提交');
+    }
+  } else {
+    schedTime = (await evalIn(ctx, '(' + readNativeTime.toString() + ')()'))?.value || '';
   }
-  schedTime=(await evalIn(ctx,'('+readNativeTime.toString()+')()'))?.value || '';
-  if (!schedTime || (copy.schedAt && nativeMinute(schedTime)!==copy.schedText)) fail('微信未显示目标预约时间，未提交：'+schedTime);
-  T('微信定时发表：'+schedTime);
+  if (!schedTime || (copy.schedAt && nativeMinute(schedTime) !== copy.schedText)) {
+    await shot('915-sched-fail.png');
+    fail('微信未显示目标预约时间，未提交：' + schedTime);
+  }
+  T('微信定时发表：' + schedTime);
 }
 
 // 保存前最后校验
