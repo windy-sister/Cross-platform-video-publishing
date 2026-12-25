@@ -3,19 +3,21 @@
 
     python qa_kit.py probe <成片.mp4>                              Q1 时长/分辨率/帧率/音轨
     python qa_kit.py grid  <成片.mp4> <track.json> [--per 5]        Q3 每句 N 帧图板（起势 · 1/4 · 中点 · 3/4 · 末帧）
+    python qa_kit.py cuts  <成片.mp4> 1.2-1.8 4.1-5.0              转场五点及邻帧
     python qa_kit.py spots <成片.mp4> 3.4 30.1 ...                  指定秒数大图
-    python qa_kit.py mix   <工程目录>                                Q2 画面配比（读 shots.json + track.json）
+    python qa_kit.py mix   <工程目录>                                Q2 实配读 track.json，配音前读 script.json 和 shots.json 的预估秒数
     python qa_kit.py edges <成片.mp4> [--step 0.5]                  Q4 文字出画 / 顶部安全区线索
     python qa_kit.py still <成片.mp4> [--step 0.25 --thr 2.0]       Q9 主体低变化 > 2s 线索
     python qa_kit.py hubs  <car_side.png>                           轮心校验图
 
 shots.json 格式：[{"line": 0, "type": "A"}, {"line": 1, "type": "B", "seconds": 4.2}, ...]
-  type: A 图解 / B 图解+3D 透视窗 / C 纯 3D / W 整车 3D（默认禁止）。同一句可拆多段并给 seconds，不给则用整句时长。
+  type: A 图解 / B 图解+3D 透视窗 / C 纯 3D / W 整车 3D（默认禁止）。同一句可拆多段并给 seconds，未指定的分段均分剩余时长。没有 track.json 时每段需填 estimate_sec。
 edges / still 只给“复查线索”，不能替代人工看片。
 """
 from __future__ import annotations
 
 import argparse
+import math
 import json
 import subprocess as sp
 import sys
@@ -93,37 +95,57 @@ def spots(mp4, secs, outdir=None):
 
 def mix_ratio(project):
     root = Path(project)
-    T = json.loads((root / "track.json").read_text(encoding="utf-8-sig"))
-    sp_ = root / "shots.json"
-    if not sp_.exists():
-        sys.exit("缺少 shots.json：请在分镜阶段逐句标注类型 A/B/C（见本文件头说明）")
-    shots = json.loads(sp_.read_text(encoding="utf-8-sig"))
-    L = T["lines"]
-    total = float(T["duration_sec"])
-    acc = {"A": 0.0, "B": 0.0, "C": 0.0, "W": 0.0}
+    def read(name):
+        return json.loads((root / name).read_text(encoding="utf-8-sig"))
+    def fail(msg):
+        raise SystemExit("[失败] " + msg)
+    def seconds(value):
+        if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+            fail(f"分段秒数必须为正数，收到 {value!r}")
+        return float(value)
+    shots = read("shots.json")
+    real = (root / "track.json").exists()
+    track = read("track.json" if real else "script.json")
+    lines = track["lines"]
+    if not lines:
+        fail("没有口播句")
     by_line = {}
-    for s in shots:
-        by_line.setdefault(int(s["line"]), []).append(s)
-    longest_c = 0.0
-    for i, ln in enumerate(L):
-        nxt = L[i + 1]["start_sec"] if i + 1 < len(L) else total
-        dur = nxt - (ln["start_sec"] if i else 0.0)
-        segs = by_line.get(i) or [{"type": "?"}]
-        given = sum(float(x.get("seconds", 0)) for x in segs)
-        rest = [x for x in segs if "seconds" not in x]
+    acc = dict.fromkeys("ABCW", 0.0)
+    for x in shots:
+        i = x.get("line")
+        if type(i) is not int or not 0 <= i < len(lines) or str(x.get("type")).upper() not in acc:
+            fail(f"无效句号或镜头类型 {x}")
+        by_line.setdefault(i, []).append(x)
+    run = longest_c = 0.0
+    total = seconds(track["duration_sec"]) if real else 0.0
+    for i in range(len(lines)):
+        segs = by_line.get(i)
+        if not segs:
+            fail(f"第 {i} 句缺分镜（从 0 编号）")
+        if real:
+            start = lines[i]["start_sec"] if i else 0
+            end = lines[i+1]["start_sec"] if i+1 < len(lines) else total
+            dur = seconds(end - start)
+            given = sum(seconds(x["seconds"]) for x in segs if "seconds" in x)
+            count = sum("seconds" not in x for x in segs)
+            if (count and given >= dur) or (not count and abs(given-dur) > .001):
+                fail(f"第 {i} 句分段合计 {given:.3f}s 与时间轴 {dur:.3f}s 不匹配")
+            part = (dur-given)/count if count else 0
         for x in segs:
-            t = float(x["seconds"]) if "seconds" in x else max(0.0, dur - given) / max(1, len(rest))
-            k = str(x.get("type", "?")).upper()
-            if k in acc:
-                acc[k] += t
-            if k == "C":
-                longest_c = max(longest_c, t)
+            t = seconds(x.get("seconds",part)) if real else seconds(x.get("estimate_sec"))
+            if not real:
+                total += t
+            k = x["type"].upper()
+            acc[k] += t
+            run = run+t if k == "C" else 0.0
+            longest_c = max(longest_c,run)
+    print("正式时间轴" if real else "分镜预估", f"最长连续纯 3D {longest_c:.2f}s")
     pct = {k: v / total * 100 for k, v in acc.items()}
     ok = {
         "A 图解 ≥ 50%": pct["A"] >= 50,
         "B 透视窗 20–35%": 20 <= pct["B"] <= 35,
         "C 纯 3D ≤ 20%": pct["C"] <= 20,
-        "单段纯 3D ≤ 8 s": longest_c <= 8.0,
+        "单段纯 3D ≤ 8 s": longest_c <= 8.0 + 1e-8,
         "无整车 3D": acc["W"] == 0,
     }
     print(f"全片 {total:.1f}s")
@@ -191,9 +213,56 @@ def hubs(png, out=None):
     print("校验图:", out)
 
 
+def cuts(mp4, spans, out):
+    """24 fps 竖版，按零起算帧号读出两侧邻帧及五点，避免逐次 seek。"""
+    if not spans:
+        raise SystemExit("请提供转场区间，如 1.2-1.8 4-4.5")
+    rows = []
+    for span in spans:
+        try:
+            start, end = map(float, span.split("-"))
+            if not (0 <= start < end < math.inf):
+                raise ValueError
+        except ValueError:
+            raise SystemExit(f"无效转场区间 {span}")
+        lo, hi = round(start*24), round(end*24)
+        rows.append([max(0,lo-1), *np.rint(np.linspace(lo,hi,5)).astype(int), hi+1])
+    path = Path(out) if out else Path(mp4).with_name(Path(mp4).stem + "_cuts.jpg")
+    if path.suffix.lower() not in (".jpg",".jpeg",".png"):
+        raise SystemExit("图板请使用 jpg 或 png")
+    wanted = {int(i) for row in rows for i in row}
+    selected = {}
+    stream = imageio_ffmpeg.read_frames(str(mp4), output_params=["-vf","scale=180:320"])
+    try:
+        meta = next(stream)
+        if abs(meta["fps"]-24) > .001:
+            raise SystemExit("该图板只适用于 24 fps 成片")
+        last = max(wanted)
+        for n, raw in enumerate(stream):
+            if n in wanted:
+                selected[n] = Image.frombytes("RGB",(180,320),raw)
+            if n >= last:
+                break
+    finally:
+        stream.close()
+    board = Image.new("RGB",(7*180,344*len(rows)),(9,18,30))
+    draw = ImageDraw.Draw(board)
+    for j,row in enumerate(rows):
+        if row[-2] not in selected:
+            raise SystemExit(f"区间 {spans[j]} 超出最后一帧，请使用最后一帧的秒数")
+        for col,i in enumerate(row):
+            if i not in selected:
+                i = row[-2]
+            x,y = col*180,j*344
+            board.paste(selected[i],(x,y))
+            draw.text((x+6,y+323),f"#{i}   {i/24:.3f}s",fill="#ffba61" if col in (1,3,5) else "white")
+    path.parent.mkdir(parents=True,exist_ok=True)
+    board.save(path,quality=95)
+    print(f"[待核验] {path} 每行：前一帧 / 起点 / 25% / 50% / 75% / 终点 / 后一帧，片头尾缺邻帧时复用边界")
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["probe", "grid", "spots", "mix", "edges", "still", "hubs"])
+    ap.add_argument("cmd", choices=["probe", "grid", "spots", "cuts", "mix", "edges", "still", "hubs"])
     ap.add_argument("target")
     ap.add_argument("rest", nargs="*")
     ap.add_argument("--at", type=float, default=0.6)
@@ -207,6 +276,8 @@ def main():
         probe(a.target)
     elif a.cmd == "grid":
         grid(a.target, a.rest[0], a.per, a.at, a.out)
+    elif a.cmd == "cuts":
+        cuts(a.target, a.rest, a.out)
     elif a.cmd == "spots":
         spots(a.target, [float(x) for x in a.rest], a.outdir)
     elif a.cmd == "mix":

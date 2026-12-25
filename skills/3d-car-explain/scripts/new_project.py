@@ -38,7 +38,7 @@ SCRIPT_TEMPLATE = {
     ],
 }
 
-SHOTS_JSON_TEMPLATE = [{"line": i, "type": "A"} for i in range(6)]  # A 图解 / B 透视窗 / C 纯 3D，见 visual_mix.md
+SHOTS_JSON_TEMPLATE = [{"line": i, "shot": f"S{i:02}", "type": "A", "estimate_sec": 0, "visual": "", "camera": "", "anchor": "", "cut": ""} for i in range(len(SCRIPT_TEMPLATE["lines"]))]  # A 图解 / B 透视窗 / C 纯 3D，见 visual_mix.md
 
 SFX_TEMPLATE = [
     {"type": "road", "line": 0, "at": 0.0, "dur": 3.0, "gain": 1.0, "_说明": "开场车辆驶入的路噪"},
@@ -49,13 +49,21 @@ SFX_TEMPLATE = [
 
 SHOTS_TEMPLATE = """# 分镜表
 
-场景世界（sets.png 四格）：0 = / 1 = / 2 = / 3 =
-程序暗场：teal_bg(0 青 / 1 蓝 / 2 暖红)   功能空间：lab(bench / wake / bay)   公路：road()
-贯穿物件 / 类比：
+开场能看到的疑问 → 解释它的动作 → 同一参照下的结果
 
-| 句 | 分拍（口播 | 切分） | 背景 | 栏目 | 标题两行 | 主体动作 | 组件 | 每拍亮出什么 | 注释行 | 音效 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 |  |  |  |  |  |  |  |  |  |
+按需要选场景与参考角度。每行写一个动作段，跨句延续时沿用镜号。删掉示例，按确认稿同步 shots.json 的行数、类型与预估时长。
+
+| 镜号 | 句号与触发词 | 类型 / 秒 | 场景、机位与景别 | 观察点 / 固定参照 | 起幅 → 关键动作 → 落幅 | 运镜与停止时机 | 下镜接点与声音 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 示例 | 0 接触 | B / 3 | 侧跟全景到轮端近景 | 轮心 / 轮眉 | 轮胎接近凸起 → 接触 → 间距变小 | 沿轮心推近，接触前停镜 | 沿活塞杆接剖面，保留路噪 |
+
+转场起止秒、光色和接地线填 sheets/05背景转场.tsv。按实配时间轴复核字幕、落点、轮速及音效。
+
+| 类型 | 句号 | 预估秒 | 实际秒 | 实际占比 |
+| --- | --- | --- | --- | --- |
+| A 图解 | | | | |
+| B 透视 | | | | |
+| C 机械特写 | | | | |
 """
 
 FILM_TEMPLATE = r'''"""__TITLE__ 场景代码（3Q 场景解说：N70 为主、理想 i8 为辅）"""
@@ -135,23 +143,23 @@ if __name__ == "__main__":
     R.cli()
 '''
 
-README_TEMPLATE = """# __TITLE__
+README_TEMPLATE = r"""# __TITLE__
 
 工具目录：`__SCRIPTS__`
 
 1. 写 `script.json`（`|` 是分拍点，每拍触发一次画面变化），交用户审稿。**确认后**再往下。
-2. 填 `shots.md`：定 4 个场景（sets.png）、贯穿类比、每句每拍亮出什么。
+2. 填 `shots.md` 和 `shots.json`，用 `python "__SCRIPTS__\qa_kit.py" mix .` 预检时长。3D 总成先交三帧及 3–5 秒样片，确认后再批量渲染。
 3. 素材：`ref/` 放实拍参考和 sources.json；`assets/` 放 car_side.png、car_front_a/b.png、car_top_a/b.png、sets.png。
-   `python "__SCRIPTS__\\qa_kit.py" hubs assets\\car_side.png` 校验轮心。
+   `python "__SCRIPTS__\qa_kit.py" hubs assets\car_side.png` 校验轮心。
 4. 配音和时间轴：
    ```powershell
    $env:FISH_API_KEY = "<密钥>"
-   python "__SCRIPTS__\\audio_kit.py" speak .
-   python "__SCRIPTS__\\audio_kit.py" track .
+   python "__SCRIPTS__\audio_kit.py" speak .
+   python "__SCRIPTS__\audio_kit.py" track .
    ```
-5. 填 `script.json` 的 `meta.bgm` 和 `sfx.json`，然后 `python "__SCRIPTS__\\audio_kit.py" mix .`
+5. 填 `script.json` 的 `meta.bgm` 和 `sfx.json`，然后 `python "__SCRIPTS__\audio_kit.py" mix .`
 6. 写 `film.py`：`python film.py --still 3` 看单帧，`--keys` 出逐句关键帧，`--preview 0 8` 片段，无参数全片。
-7. 质检：`python "__SCRIPTS__\\qa_kit.py" grid 成片_v1.mp4 track.json`，按 rules.md 清单验收，填 `sheets/01逐项验收.tsv`。
+7. 按实际转场区间抽帧（示例秒数需替换） `python "__SCRIPTS__\qa_kit.py" cuts 成片_v1.mp4 1.2-1.8 --out qa/转场.jpg`。质检：`python "__SCRIPTS__\qa_kit.py" grid 成片_v1.mp4 track.json`，按 rules.md 清单验收，填 `sheets/01逐项验收.tsv`。
 """
 
 

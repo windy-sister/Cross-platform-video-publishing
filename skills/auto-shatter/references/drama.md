@@ -26,7 +26,7 @@ python -X utf8 -B scripts/fish_drama.py D:/项目/voice.json --only 1
 python -X utf8 -B scripts/fish_drama.py D:/项目/voice.json
 ```
 
-需要 Python requests。试听数字、型号、停顿和语气，先按每段的有效发声时长放置 voice，再将镜头末尾对齐下一重拍。例片以 150 BPM 为基准，每拍 0.4 秒。背景节奏会在 voice 的有效段落衰减。完整说明可参阅 [Drama 3 导演指令](https://docs.fish.audio/features/text-to-speech/drama-3) 和 [语音接口](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech)。
+需要 Python requests。试听数字、型号、停顿和语气，按每段有效发声时长放置 voice，结合动作调整切点。揭晓可以落在重拍上，普通承接允许连读。例片以 150 BPM 为基准，每拍 0.4 秒。背景节奏会在 voice 的有效段落衰减。完整说明可参阅 [Drama 3 导演指令](https://docs.fish.audio/features/text-to-speech/drama-3) 和 [语音接口](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech)。
 
 ## 竖屏仪表和速度曲线
 
