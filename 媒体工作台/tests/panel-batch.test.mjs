@@ -149,6 +149,18 @@ test('视频号批量 · 账号范围、指定日期、每天最多三条及文�
   await page.click('#batch-confirm');
   await page.locator('#batch-result').filter({hasText:'已确认排期 3 / 3'}).waitFor();
   assert.ok(calls.every(c=>c.mode==='publish' && c.account==='运营甲' && c.schedule));
+  assert.deepEqual(calls.map(c=>c.keepWechatOpen),[true,true,false]);
+});
+
+test('混合批量只保留视频号窗口至最后一条视频号，跨账号仍传递各自目标',async t=>{
+  const {page,calls}=await setup(t,[0,1,2,3].map(entry));
+  await preview(page);
+  const selects=page.locator('.batch-choice select');
+  for (const [i,name] of ['wx/运营甲','dy/a','wx/运营乙','dy/b'].entries()) await selects.nth(i).selectOption(name);
+  await page.click('#batch-confirm');
+  await page.locator('#batch-result').filter({hasText:'已确认排期 4 / 4'}).waitFor();
+  assert.deepEqual(calls.map(c=>[c.account||c.accountKey,c.keepWechatOpen]),
+    [['运营甲',true],['a',undefined],['运营乙',false],['b',undefined]]);
 });
 
 test('两个抖音账号独立使用三档，停止后续不撤回正在处理的一条',async t=>{

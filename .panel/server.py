@@ -1881,6 +1881,9 @@ class Panel(BaseHTTPRequestHandler):
                 if mode == "draft":
                     schedule = ""
 
+                keep_wechat_open = bool(
+                    body.get("keepWechatOpen") is True and schedule and mode == "publish" and not dry_run
+                )
                 run_id = "pub-" + datetime.now(BEIJING).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
                 batch_root, _, video_name = prepare_workbench_batch(
                     self.server.pool, wb_dir, entry_id, account, schedule, run_id, video_file, force_account
@@ -1907,6 +1910,7 @@ class Panel(BaseHTTPRequestHandler):
                         "allPublish": mode != "draft",
                         "skipCollect": True,
                         "switchInSession": True,
+                        "keepBrowser": keep_wechat_open,
                         "declareOriginal": declare_original,
                     },
                 )
@@ -1930,6 +1934,8 @@ class Panel(BaseHTTPRequestHandler):
                         ps_args.append("-DryRun")
                     else:
                         ps_args.append("-Yes")
+                    if keep_wechat_open:
+                        ps_args.append("-KeepBrowser")
                     if not declare_original:
                         ps_args.append("-NoOriginal")
                     rec = launch_workbench_run(self.server.pool, wb_dir, meta, ps_args, log_file)

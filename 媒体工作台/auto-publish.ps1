@@ -70,6 +70,7 @@ $script:Node = Find-NodeExe
 $script:WinPS = Find-WindowsPowerShell
 $script:BrowserStarted = $false
 $script:BrowserProc = $null
+$script:ReusedBrowser = $false
 $script:AccountResults = @()
 $script:ExceptionMessage = ''
 $script:Workspace = $Workspace
@@ -408,6 +409,8 @@ function Stop-LeftoverBrowsers {
   $root = Join-Path $ScriptRoot '.browser'
   if (-not (Test-Path -LiteralPath $root)) { return }
   foreach ($dir in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {
+    # 批量任务之间保留的窗口由对应发布任务接管，其他任务不能按端口强杀。
+    if (Test-Path -LiteralPath (Join-Path $dir.FullName 'workbench-session')) { continue }
     $portFile = Join-Path $dir.FullName 'DevToolsActivePort'
     if (Test-Path -LiteralPath $portFile) {
       try {
@@ -453,7 +456,35 @@ function Remove-OwnedProfile {
   $script:ProfileDir = $null
 }
 
+function Connect-PublishBrowser {
+  if (-not $SwitchInSession -or $script:RequestedPort -or -not $AllPublish -or -not $SkipCollect -or
+      $CollectOnly -or $TestBrowser -or $OpenCreateOnly -or $ReadAccounts) { return $false }
+  $dir = Join-Path $ScriptRoot ('.browser\persist-sph-' + $Profile)
+  $portFile = Join-Path $dir 'DevToolsActivePort'
+  if (-not (Test-Path -LiteralPath $portFile)) { return $false }
+  $endpoint = @(Get-Content -LiteralPath $portFile -Encoding UTF8)
+  if ($endpoint.Count -lt 2 -or $endpoint[0] -notmatch '^\d{1,5}$') { throw '视频号窗口标识不完整，请核对窗口后重试' }
+  $existingPort = [int]$endpoint[0]
+  if ($existingPort -lt 1 -or $existingPort -gt 65535) { throw '视频号窗口调试端口无效' }
+  if (-not (Test-LocalPort $existingPort)) { return $false }
+  $marker = Join-Path $dir 'workbench-session'
+  if (-not (Test-Path -LiteralPath $marker) -or
+      (Get-Content -LiteralPath $marker -Raw -Encoding UTF8).Trim() -cne $endpoint[1]) {
+    throw '视频号窗口不是上次批量任务保留的窗口，请先核对并关闭旧窗口'
+  }
+  $code = Invoke-Node @((Join-Path $ScriptRoot 'wechat-session.mjs'),'reuse',$dir,"$existingPort") $ScriptRoot
+  if ($code -ne 0) { throw '无法安全复用视频号窗口，请检查是否有未保存的作品或多个标签页' }
+  $script:Port = $existingPort
+  $script:ProfileDir = $dir
+  $script:BrowserStarted = $true
+  $script:ReusedBrowser = $true
+  Start-PermissionWatcher
+  Write-Log '已复用批量发布的视频号助手窗口，正在核对当前身份'
+  return $true
+}
+
 function Start-Browser {
+  if (Connect-PublishBrowser) { return }
   $edge = Find-EdgeExe
   Stop-LeftoverBrowsers
   if (-not $edge) { throw '找不到本地浏览器（chrome.exe / msedge.exe）' }
@@ -545,7 +576,31 @@ function Stop-PermissionWatcher {
 }
 function Close-Browser {
   Stop-PermissionWatcher
-  if ($KeepBrowser -or -not $script:ProfileDir) { return }
+  if (-not $script:ProfileDir) { return }
+  if ($KeepBrowser) {
+    if ($SwitchInSession -and $AllPublish -and $SkipCollect -and $script:BrowserStarted -and -not $script:RequestedPort) {
+      $portFile = Join-Path $script:ProfileDir 'DevToolsActivePort'
+      $endpoint = @(Get-Content -LiteralPath $portFile -Encoding UTF8 -ErrorAction SilentlyContinue)
+      if ($endpoint.Count -ge 2 -and $endpoint[0] -eq "$($script:Port)") {
+        try {
+          Set-Content -LiteralPath (Join-Path $script:ProfileDir 'workbench-session') -Value $endpoint[1] -Encoding UTF8
+          Write-Log '保留当前视频号窗口，下一条继续使用'
+        } catch { Write-Log '未能标记批量发布窗口，下一条开始前请核对窗口' 'WARN' }
+      }
+      $script:ProfileDir = $null
+    }
+    return
+  }
+  if ($script:ReusedBrowser) {
+    $code = Invoke-Node @((Join-Path $ScriptRoot 'wechat-session.mjs'),'close',$script:ProfileDir,"$($script:Port)") $ScriptRoot
+    if ($code -eq 0) { Write-Log '已正常关闭批量发布窗口，未退出视频号登录' }
+    else { Write-Log '视频号窗口状态有变化，已保留窗口供核对' 'WARN' }
+    $script:ProfileDir = $null
+    $script:ReusedBrowser = $false
+    $script:BrowserStarted = $false
+    $script:Port = 0
+    return
+  }
   Write-Log '关闭视频号助手调试窗口…'
   Stop-StaleBrowser
   Write-Log '已关闭本次视频号助手窗口'
@@ -767,9 +822,19 @@ function Invoke-LoginAttempts([string]$Nick,[switch]$List) {
   return $false
 }
 function Login-Account([string]$Nick) { return Invoke-LoginAttempts $Nick }
+function Test-ReusedAccount([string]$Nick) {
+  if (-not $script:ReusedBrowser) { return $false }
+  # 同一账号直接复核网页身份，避免每一条都唤起桌面微信、清理授权弹窗。
+  $script:LoginDeadline = [datetime]::UtcNow.AddSeconds(8)
+  $code = Invoke-LoginStep 6 $script:Node @((Join-Path $ScriptRoot 'auth-check.mjs'),"$($script:Port)",$Nick)
+  if ($code -ne 0) { return $false }
+  Write-Log "已复用登录，目标账号身份已确认：$Nick"
+  return $true
+}
 function Switch-OrLogout {
   # 下一个任务核对身份，只有账号不一致时才退出当前视频号助手。
   if ($SwitchInSession) {
+    if ($KeepBrowser -or $script:ReusedBrowser) { return }
     Write-Log '保留视频号登录态，下次账号不符时退出重登'
     Write-WeChatCheck '换账号后'
     return
@@ -783,7 +848,7 @@ function Login-AccountWithRetry([string]$Nick) {
   $script:SwitchFailed=$false
   $script:LogoutAttempted=$false
   if (Login-Account $Nick) { return $true }
-  if ($script:SwitchFailed -or $script:LogoutAttempted) { return $false }
+  if ($script:SwitchFailed -or $script:LogoutAttempted -or $script:ReusedBrowser) { return $false }
   if ($script:TotalLoginTriggers -ge $script:MaxLoginTriggers) {
     Write-Log "已达到单次最多 $($script:MaxLoginTriggers) 次登录尝试上限，不再重启重试：$Nick" 'ERROR'
     return $false
@@ -1009,12 +1074,13 @@ try {
       Start-Browser
       foreach ($acct in $plan) {
         Write-Log ("================ 账号：{0} ================" -f $acct.Name)
-        if (-not (Assert-WeChatReady $acct.Name)) {
+        $verified = Test-ReusedAccount $acct.Name
+        if (-not $verified -and -not (Assert-WeChatReady $acct.Name)) {
           $script:AccountResults += [pscustomobject]@{ name = $acct.Name; status = 'failed'; reason = '微信未就绪（未登录/未运行）' }
           $script:ExitCode = 3
           continue
         }
-        if (-not (Login-AccountWithRetry $acct.Name)) {
+        if (-not $verified -and -not (Login-AccountWithRetry $acct.Name)) {
           Write-Log "登录/选号失败，跳过账号：$($acct.Name)" 'ERROR'
           $script:AccountResults += [pscustomobject]@{ name = $acct.Name; status = 'failed'; reason = '登录/选号失败' }
           $script:ExitCode = 3

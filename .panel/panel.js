@@ -431,6 +431,8 @@ function taskMessage(run) {
     return "正在切换并核对视频号…";
   }
   if (run.action==="publish") {
+    if (run.status==="failed" && /无法安全复用视频号窗口|视频号窗口不是上次批量任务/.test(log)) return "请先核对保留的视频号窗口，处理未保存的作品或多余标签页后重试";
+    if (run.status==="running" && log.includes("已复用批量发布的视频号助手窗口") && !log.includes("目标账号身份已确认") && !log.includes("账号不符")) return "正在复用视频号窗口，核对「"+run.account+"」身份…";
     if (run.status==="failed" && /登录\/选号失败|视频号换号未确认|未找到唯一可选的目标账号/.test(log)) return "未能登录目标视频号，可先切换账号再发布";
     if (run.status==="running" && log.lastIndexOf("正在切换视频号")>log.lastIndexOf("目标账号身份已确认")) {
       return log.lastIndexOf("请手动切换视频号")>log.lastIndexOf("正在切换视频号")
@@ -1458,12 +1460,12 @@ async function checkBatch(rows) {
     calendar.add(batchName(entry),target.dy ? target.field : target.id,schedule);
   }
 }
-async function runScheduledItem({entry,target,schedule}) {
+async function runScheduledItem({entry,target,schedule},keepWechatOpen) {
   const payload={entryId:entry.id,videoFile:entry.videos[0].name,schedule,dryRun:false};
   const endpoint=target.dy?"/api/douyin/publish":"/api/workbench/publish";
   if (target.dy) Object.assign(payload,{accountKey:target.key,aiDeclaration:true,strictAiDeclaration:true,
     coverHashes:{"34":entry.cover34.sha256,"43":entry.cover43?.sha256}});
-  else Object.assign(payload,{account:target.name,mode:"publish",declareOriginal:true});
+  else Object.assign(payload,{account:target.name,mode:"publish",declareOriginal:true,keepWechatOpen});
   let accepted;
   try { accepted=await postWorkbench(endpoint,payload); }
   catch(err) { throw new Error(friendlyError(err)); }
@@ -1511,7 +1513,8 @@ async function startBatch(rows) {
       const label=row.target.label+" · "+row.entry.title+" · "+row.schedule;
       batchProgress((done+1)+" / "+rows.length+"　"+label+"，请保持工作台打开");
       sessionStorage.setItem(batchMarker,label);
-      await runScheduledItem(row);
+      // 同批可能穿插抖音作品，最后一条视频号任务才收起窗口。
+      await runScheduledItem(row,rows.slice(done+1).some(next=>!next.target.dy));
       sessionStorage.removeItem(batchMarker);
       done++;
     }

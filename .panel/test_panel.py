@@ -384,6 +384,35 @@ class LedgerAndGuardTests(ExampleAccountTests):
             self.assertEqual(node.call_args.args[2][-2:], ["--switch","示例频道"])
             launch.assert_called_once()
 
+    def test_wechat_batch_window_options(self):
+        wb = server.workbench_dir(self.tmp)
+        wb.mkdir()
+        (wb / "auto-publish.ps1").touch()
+        httpd = server.PanelServer(("127.0.0.1", 0), server.Panel)
+        host = "127.0.0.1:" + str(httpd.server_port)
+        httpd.allowed_hosts = {host}
+        httpd.pool = self.tmp
+        Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        with patch.object(server, "launch_via_bridge", return_value=None) as bridge, \
+             patch.object(server, "launch_workbench_run", return_value={"id":"test","status":"running"}) as direct:
+            for options, keep in [
+                ({"keepWechatOpen":True}, True), ({"keepWechatOpen":False}, False), ({}, False),
+                ({"keepWechatOpen":True,"mode":"draft"}, False),
+                ({"keepWechatOpen":True,"dryRun":True}, False),
+                ({"keepWechatOpen":True,"schedule":""}, False),
+            ]:
+                data = {"entryId":"待发布/测试作品","account":"示例频道","schedule":"2030-01-01 08:00",**options}
+                req = Request("http://"+host+"/api/workbench/publish", data=json.dumps(data).encode(),
+                              headers={"Content-Type":"application/json","Origin":"http://"+host})
+                with urlopen(req, timeout=5) as response:
+                    self.assertEqual(response.status, 202)
+                self.assertEqual(bridge.call_args.args[2]["keepBrowser"], keep)
+                self.assertTrue(bridge.call_args.args[2]["switchInSession"])
+                self.assertEqual("-KeepBrowser" in direct.call_args.args[3], keep)
+                self.assertIn("-SwitchInSession", direct.call_args.args[3])
+
     def test_double_cover_http_import_and_job(self):
         (self.folder / "测试作品_封面_4x3.png").unlink()
         httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Panel)
