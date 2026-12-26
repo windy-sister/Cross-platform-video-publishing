@@ -21,9 +21,9 @@
 从技能目录运行以下命令。--check 仅校验。--only 1 只录第一句。去掉 --only 后补齐缺失的文件。已有 WAV 会跳过，短稿改词后先运行 plan，再补录、align。手写稿改词时换文件名并同步 edit.json。失败时先核对状态码和已生成文件，避免盲目重试。
 
 ```powershell
-python -X utf8 -B scripts/fish_drama.py D:/项目/voice.json --check
-python -X utf8 -B scripts/fish_drama.py D:/项目/voice.json --only 1
-python -X utf8 -B scripts/fish_drama.py D:/项目/voice.json
+python -X utf8 -B scripts/fish_drama.py ./项目/voice.json --check
+python -X utf8 -B scripts/fish_drama.py ./项目/voice.json --only 1
+python -X utf8 -B scripts/fish_drama.py ./项目/voice.json
 ```
 
 需要 Python requests。试听数字、型号、停顿和语气，按每段有效发声时长放置 voice，结合动作调整切点。揭晓可以落在重拍上，普通承接允许连读。例片以 150 BPM 为基准，每拍 0.4 秒。背景节奏会在 voice 的有效段落衰减。完整说明可参阅 [Drama 3 导演指令](https://docs.fish.audio/features/text-to-speech/drama-3) 和 [语音接口](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech)。
@@ -57,8 +57,8 @@ python -X utf8 -B scripts/fish_drama.py D:/项目/voice.json
 - 先导出小样，确认画面中的数字和声音重读点一致。使用以下命令输出成片和按时间码对齐的单独配音、字幕。stems 只混合 voice，保留幕间停顿。使用空闲输出名。
 
 ```powershell
-python -X utf8 -B scripts/render.py D:/项目/edit.json D:/项目/preview.mp4 --width 432
-python -X utf8 -B scripts/render.py D:/项目/edit.json D:/项目/final.mp4
-python -X utf8 -B scripts/stems.py D:/项目/edit.json D:/项目/narration
+python -X utf8 -B scripts/render.py ./项目/edit.json ./项目/preview.mp4 --width 432
+python -X utf8 -B scripts/render.py ./项目/edit.json ./项目/final.mp4
+python -X utf8 -B scripts/stems.py ./项目/edit.json ./项目/narration
 ```
 

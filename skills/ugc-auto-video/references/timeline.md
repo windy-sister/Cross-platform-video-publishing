@@ -1,6 +1,6 @@
 # 时间线与导出
 
-使用 UTF-8 JSON，路径可相对 JSON 所在目录，也可为绝对路径。Windows 绝对路径在 JSON 中可用正斜杠，例如 `F:/素材/外观.mov`。
+使用 UTF-8 JSON，路径可相对 JSON 所在目录，也可为绝对路径。Windows 绝对路径在 JSON 中可用正斜杠，例如 `./素材/外观.mov`。
 
 ```json
 {

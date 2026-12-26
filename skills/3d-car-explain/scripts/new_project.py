@@ -1,7 +1,7 @@
 """
 新建 3Q 场景解说标准工程（N70 为主、理想 i8 为辅）
 
-    python new_project.py "d:\\skill开发\\01_3Q机械解说\\<车型_主题>" --title "<标题>" --vehicle "<车型>"
+    python new_project.py "./01_3Q机械解说\\<车型_主题>" --title "<标题>" --vehicle "<车型>"
 """
 from __future__ import annotations
 

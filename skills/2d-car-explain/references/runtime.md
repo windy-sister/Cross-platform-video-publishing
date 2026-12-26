@@ -42,7 +42,7 @@ python scripts/qa.py examples/turn.json final-review.json turn.mp4
 
 ## 干声与词级触发
 
-口播用已审稿，配音调用由宿主完成。开启 narration 并填写 narration_path。给每个动作选择有辨识度的触发词。新配音、更换分句或增删停顿后必须重新对齐。
+口播用已审稿，配音调用由宿主完成。开启 narration 并填写 narration_path。从已审稿选关键动作的触发词。同一句里的后续动作可以沿用前一动作的进度或按实际帧号编排，不为对时补写口播。新配音、更换分句或增删停顿后必须重新对齐。
 
 ```sh
 python scripts/storyboard.py draft.json timed.json --words words.json
@@ -51,7 +51,7 @@ python scripts/storyboard.py draft.json timed.json --model 本机模型目录
 
 两条命令任选一条，输出与源计划放同一目录。第一条使用来自真实干声的词级时间戳，JSON 根对象含 audio_sha256 和 words 数组，每项为 word、start、end（全片秒数），可附 probability。第二条依赖另装 faster-whisper 与已下载的本机模型，不上传语音，不自动下载权重，同时另存词表。顶层 glossary 可写本期简体中文术语，approved_text 可放已审原文。脚本把识别和定稿的差异及时间写入 alignment.transcript_check，需复听核实，不会擅改口播或字幕。
 
-在镜头里写三个 anchors 关键词，依次映射为 drive（engine、electric、awd）或 beats（compare、bill、interval、charging、years、steering、weekly、energy、drag、wind）。例如 `"anchors":["发电","带动","电机"]`。词组可跨多个识别词，使用首词起点。单个图层可设 keyword。字幕可设 phrases 数组，每项含 on 和 text，显示至下一条或镜末。重复词用 `{"word":"车轮","nth":2,"offset":-2}` 指明镜内第几次及帧偏移。未命中、歧义、低置信或超界时先复听，不能编造时间。输出 alignment.matches 供核对。无语音时直接用帧号。
+仅在使用可选的 anchors 字段时，提供三个按时间递增的关键词，映射为 drive（engine、electric、awd）或 beats（compare、bill、interval、charging、years、steering、weekly、energy、drag、wind）。例如 `"anchors":["发电","带动","电机"]`。词组可跨多个识别词，使用首词起点。单个图层可设 keyword。字幕可设 phrases 数组，每项含 on 和 text，显示至下一条或镜末。重复词用 `{"word":"车轮","nth":2,"offset":-2}` 指明镜内第几次及帧偏移。未命中、歧义、低置信或超界时先复听，不能编造时间。输出 alignment.matches 供核对。无语音时直接用帧号。
 
 ## 组件与排版
 

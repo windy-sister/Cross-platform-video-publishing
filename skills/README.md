@@ -5,10 +5,11 @@
 | Skill | 用途 |
 | --- | --- |
 | [3d-car-explain](3d-car-explain/SKILL.md) | 汽车机械解说与三维透视 |
-| [2d-car-explain](2d-car-explain/SKILL.md) | 036 汽车图文解说与纯二维动效 |
+| [2d-car-explain](2d-car-explain/SKILL.md) | 036 汽车部件动作图解｜纯二维 |
 | [auto-debut-brief](auto-debut-brief/SKILL.md) | 新车快评与海外实拍横屏混剪 |
 | [auto-biz-infographic](auto-biz-infographic/SKILL.md) | 汽车商业复盘与 Remotion 信息图 |
-| [auto-shatter](auto-shatter/SKILL.md) | 汽车结构拆解与三维动画 |
+| [mechanim](mechanim/SKILL.md) | 058 机械联动动画（MechAnim） |
+| [auto-shatter](auto-shatter/SKILL.md) | 059 爆裂拆车秀（AutoBlast）与三维拆解 |
 | [auto-owner-narrative](auto-owner-narrative/SKILL.md) | 第一人称车主叙事与双画面剪辑 |
 | [video-style-15-owner-ugc](video-style-15-owner-ugc/SKILL.md) | 车主视角实拍与用车短片 |
 | [ugc-auto-video](ugc-auto-video/SKILL.md) | 探店、试驾与汽车实拍剪辑 |

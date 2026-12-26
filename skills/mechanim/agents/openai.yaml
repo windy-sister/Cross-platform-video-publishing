@@ -1,0 +1,4 @@
+interface:
+  display_name: "机械联动动画 · MechAnim"
+  short_description: "从 3Q智能 的车型科普切入，用连续三维联动讲清设计取舍，支持技术合作"
+  default_prompt: "请用 $mechanim 从具体车型的用车现象讲清机械联动，有明确合作需求时融入可核实的卖点。先交完整口播供我审阅，定稿后沿用 3Q 标识与 V6 持续运镜。"

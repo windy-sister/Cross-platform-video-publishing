@@ -1,0 +1,11 @@
+{
+  "aspect_ratio": "9:16",
+  "width": 1080,
+  "height": 1920,
+  "fps": 60,
+  "duration_seconds": {
+    "min": 60,
+    "max": 120,
+    "default": 95
+  }
+}

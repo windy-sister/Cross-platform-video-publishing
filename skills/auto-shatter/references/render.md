@@ -68,8 +68,8 @@ python -X utf8 -B scripts/render.py assets/vertical.json "$env:TEMP/竖屏预览
 已有录音时填 voice 的 src 即可。只有文案时，Windows 上的 PowerShell 7 可用以下命令先合成本地中文 WAV，再渲染。若某句过长，缩短文案或延长画面，检查下一幕的起点。
 
 ```powershell
-& ./scripts/narrate.ps1 -Project D:/项目/工程.json -Rate 2
-python -X utf8 -B scripts/render.py D:/项目/工程.json D:/项目/成片.mp4
+& ./scripts/narrate.ps1 -Project ./项目/工程.json -Rate 2
+python -X utf8 -B scripts/render.py ./项目/工程.json ./项目/成片.mp4
 ```
 
 脚本用系统中文语音，可指定 `-Voice 'Microsoft Kangkang'`。只合成带 text 且目标不存在的 WAV。修改配音后使用新的文件名。无中文语音库时用录音，或按用户需求保留纯字幕和转场音效。
@@ -94,7 +94,7 @@ python -X utf8 -B scripts/render.py D:/项目/工程.json D:/项目/成片.mp4
 现成的横竖屏无字镜头和快剪母片可直接用。仅在要改盘式制动模型、运动或机位时需要 `moderngl` 和支持 OpenGL 3.3 的环境。复制 `scripts/brakes.py` 到项目再调参数。all 会在指定目录写入 shot1.mp4 至 shot3.mp4，race 会写入快剪母片 race.mp4（竖屏）或 race-wide.mp4（横屏）。把 all 改成 test 或把 race 改成 proof 可预览关键帧。该脚本专用于示例中的车轮和制动器。
 
 ```powershell
-python scripts/brakes.py race D:/项目/快剪镜头 --vertical
-python scripts/brakes.py all D:/项目/横屏镜头
-python scripts/brakes.py all D:/项目/竖屏镜头 --vertical
+python scripts/brakes.py race ./项目/快剪镜头 --vertical
+python scripts/brakes.py all ./项目/横屏镜头
+python scripts/brakes.py all ./项目/竖屏镜头 --vertical
 ```
