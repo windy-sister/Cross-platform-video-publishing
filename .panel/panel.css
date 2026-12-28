@@ -67,7 +67,11 @@ h2 {font-size:19px;line-height:1.45;font-weight:700;letter-spacing:-.01em}
 #wx-edit-form {padding:20px 24px}
 #wx-edit-form :is(select,input) {width:100%;min-width:0}
 #wx-edit-help {font-size:13px;color:var(--muted)}
-#wx-edit-save {width:100%;margin-top:10px}
+.wx-edit-actions {display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:16px}
+#wx-edit-delete {color:#bd303b;padding:9px 0}
+#wx-edit-delete:hover {text-decoration:underline}
+#wx-edit-save {min-width:110px}
+#wx-edit-delete[hidden]+#wx-edit-save {width:100%}
 
 #wb-banner>span {flex:1}
 #wb-banner button {flex:none}

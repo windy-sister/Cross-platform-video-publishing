@@ -21,6 +21,10 @@ test('登录菜单直接选择视频号，编辑名称和角色后仅按新昵�
       calls.push([url,data]);
       if(url==='/api/workbench/wechat-account') {
         const {original,name,role}=data;
+        if (data.action==='delete') {
+          accounts.splice(accounts.findIndex(a=>a.name===original),1);
+          return json({ok:true,name:original,removed:true});
+        }
         if (original) accounts[0]={name,role}; else accounts.push({name,role});
         return json({ok:true,name});
       }
@@ -40,15 +44,30 @@ test('登录菜单直接选择视频号，编辑名称和角色后仅按新昵�
   await page.click('#login-open');
   assert.equal(await page.locator('#login-options').getByText('账号甲').count(),0);
   await page.getByRole('button',{name:'＋ 添加视频号'}).click();
+  assert.ok(await page.isHidden('#wx-edit-delete'));
   await page.fill('#wx-edit-name','账号丙');
   await page.click('#wx-edit-save');
   await page.locator('#login-notice').filter({hasText:'账号丙'}).waitFor();
   await page.click('#login-open');
+  await page.getByRole('button',{name:'编辑视频号 账号丙'}).click();
+  await page.fill('#wx-edit-name','未保存的新名称');
+  page.once('dialog',dialog=>dialog.dismiss());
+  await page.click('#wx-edit-delete');
+  assert.equal(calls.length,2);
+  assert.ok(await page.isVisible('#wx-edit'));
+  let prompt='';
+  page.once('dialog',dialog=>{prompt=dialog.message();return dialog.accept();});
+  await page.click('#wx-edit-delete');
+  assert.match(prompt,/删除视频号「账号丙」/);
+  await page.locator('#login-notice').filter({hasText:'已从工作台删除'}).waitFor();
+  await page.click('#login-open');
+  assert.equal(await page.locator('#login-options').getByText('账号丙').count(),0);
   await page.getByRole('button',{name:'账号乙',exact:true}).click();
   await page.waitForLoadState('networkidle');
   assert.deepEqual(calls,[
     ['/api/workbench/wechat-account',{original:'账号甲',name:'账号乙',role:'运营者'}],
     ['/api/workbench/wechat-account',{original:'',name:'账号丙',role:''}],
+    ['/api/workbench/wechat-account',{action:'delete',original:'账号丙'}],
     ['/api/workbench/switch-account',{account:'账号乙'}]
   ]);
   assert.deepEqual(errors,[]);

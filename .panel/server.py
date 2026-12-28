@@ -670,7 +670,7 @@ def workbench_dir(root):
     return root / "媒体工作台"
 
 
-def wechat_records(wb_dir, strict=False):
+def wechat_records(wb_dir, strict=False, include_removed=False):
     path = wb_dir / "workspace" / "wechat-accounts.json"
     if not path.is_file():
         return []
@@ -693,7 +693,8 @@ def wechat_records(wb_dir, strict=False):
             if strict:
                 raise ValueError("视频号账号记录有误，未覆盖原文件")
             continue
-        records.append({**record, "name": name})
+        if include_removed or not record.get("removed"):
+            records.append({**record, "name": name})
     return records
 
 
@@ -702,7 +703,11 @@ def load_wechat_accounts(wb_dir):
 
 
 def wechat_aliases(wb_dir):
-    return {old:r["name"] for r in wechat_records(wb_dir) for old in r.get("previousNames", [])}
+    return {old:r["name"] for r in wechat_records(wb_dir, include_removed=True) for old in r.get("previousNames", [])}
+
+
+def removed_wechat_names(wb_dir):
+    return [r["name"] for r in wechat_records(wb_dir, include_removed=True) if r.get("removed")]
 
 
 def current_wechat_status(status, aliases):
@@ -721,10 +726,13 @@ def current_wechat_scope(text, aliases):
 
 def save_wechat_account(wb_dir, body):
     old, name, role = (body.get(k,"") for k in ("original", "name", "role"))
+    remove = body.get("action") == "delete"
+    if body.get("action", "save") not in ("save","delete") or (remove and (not old or name or role)):
+        raise ValueError("请选择要删除的视频号")
     if not all(isinstance(s,str) for s in (old,name,role)) or role not in ("", "管理员", "运营者"):
         raise ValueError("请选择有效的视频号角色")
     name = name.strip()
-    if (not name or len(name)>64 or name.startswith("-") or re.search(r'[\x00-\x1f<>:"/\\|?*「」『』“”《》\x27,，]',name)
+    if not remove and (not name or len(name)>64 or name.startswith("-") or re.search(r'[\x00-\x1f<>:"/\\|?*「」『』“”《》\x27,，]',name)
             or name in ("未提交","不发布","已发布","未登记","已排期") or name.endswith(".")):
         raise ValueError("请填写有效的视频号名称，不能包含换行、引号、逗号或路径符号")
     with RUN_LOCK:
@@ -733,20 +741,27 @@ def save_wechat_account(wb_dir, body):
         path = wb_dir / "workspace" / "wechat-accounts.json"
         if path.is_symlink() or not path.resolve().is_relative_to(wb_dir.resolve()):
             raise ValueError("视频号账号文件路径无效")
-        records = wechat_records(wb_dir, strict=True)
-        found = [r for r in records if r["name"] == old]
+        records = wechat_records(wb_dir, strict=True, include_removed=True)
+        found = [r for r in records if r["name"] == old and not r.get("removed")]
         if old and len(found)!=1:
             raise ValueError("账号已变更或存在同名视频号，请刷新后核对")
-        record = found[0] if old else {}
+        # 仅在显式重新添加同名账号时解除删除标记，平台刷新不能自动恢复排期。
+        record = found[0] if old else next((r for r in records if r.get("removed") and r["name"]==name), {})
         for other in records:
             if other is not record and (name in [other["name"],*other.get("previousNames",[])] or
                                         (old and old in other.get("previousNames",[]))):
                 raise ValueError("该名称已被其他视频号使用，请核对账号或曾用名")
-        if not old:
-            records.append(record)
-        elif name != old:
-            record["previousNames"] = [n for n in record.get("previousNames",[]) if n != name] + [old]
-        record.update(name=name, role=role, managed=True)
+        if remove:
+            previous = record.get("previousNames", [])
+            record.clear()
+            record.update(name=old, previousNames=previous, removed=True)
+        else:
+            if not record:
+                records.append(record)
+            elif old and name != old:
+                record["previousNames"] = [n for n in record.get("previousNames",[]) if n != name] + [old]
+            record.pop("removed",None)
+            record.update(name=name, role=role, managed=True)
         data = json.loads(read_text(path)) if path.exists() else []
         result = {**data, "accounts":records} if isinstance(data,dict) else records
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -756,7 +771,7 @@ def save_wechat_account(wb_dir, body):
             os.replace(tmp,path)
         finally:
             tmp.unlink(missing_ok=True)
-    return {"ok":True, "name":name}
+    return {"ok":True, "name":old if remove else name, "removed":remove}
 
 
 def check_bridge_health():
@@ -840,6 +855,8 @@ def prepare_workbench_batch(root, wb_dir, entry_id, account, schedule, run_id, v
     parsed = parse_copy(raw_copy, name.replace("_", " "))
     scope_text = read_text(scope_file).strip() if scope_file else parsed["scope"]
     aliases = wechat_aliases(wb_dir)
+    if account.strip() in removed_wechat_names(wb_dir):
+        raise ValueError("该视频号已从工作台删除，请重新添加后再发布")
     if account.strip() in aliases:
         raise ValueError("视频号已改名，请刷新后选择最新账号")
     scope_text = current_wechat_scope(scope_text, aliases)
@@ -1778,6 +1795,7 @@ def get_workbench_status(root):
         "desktopReady": desktop_ok,
         "accounts": load_wechat_accounts(wb_dir) if installed else [],
         "wechatAccounts": [{"name":r["name"],"role":r.get("role","")} for r in wechat_records(wb_dir)] if installed else [],
+        "removedWechat": removed_wechat_names(wb_dir) if installed else [],
         "douyin": {
             "ready": bool(find_chrome_exe() and find_node_exe(root) and (HERE / "douyin_chrome.mjs").is_file()),
             "accounts": load_douyin_accounts(),

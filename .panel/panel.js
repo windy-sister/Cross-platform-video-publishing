@@ -639,10 +639,12 @@ async function switchWechat(account, feedback) {
 }
 
 const wxEdit=byId("wx-edit"), wxName=byId("wx-edit-name"), wxRole=byId("wx-edit-role");
+const wxDelete=byId("wx-edit-delete"), wxSave=byId("wx-edit-save");
 function editWechat(record={}) {
   closeLoginMenu();
   if (batchRunning || sending || workbench?.activeRun?.status==="running") return showLoginNotice("请等当前任务结束后再编辑账号");
   wxEdit.dataset.original=record.name || "";
+  wxDelete.hidden=!record.name;
   byId("wx-edit-title").textContent=record.name?"编辑视频号":"添加视频号";
   wxName.value=record.name || "";
   wxRole.value=record.role || "";
@@ -651,23 +653,26 @@ function editWechat(record={}) {
   wxName.select();
 }
 byId("wx-edit-close").onclick=()=>wxEdit.close();
-byId("wx-edit-form").onsubmit=async event=>{
-  event.preventDefault();
-  const save=byId("wx-edit-save");
-  if (save.disabled || batchRunning) return;
-  save.disabled=true;
+byId("wx-edit-form").onsubmit=event=>{event.preventDefault();saveWechat(false);};
+wxDelete.onclick=()=>saveWechat(true);
+async function saveWechat(remove) {
+  if (wxSave.disabled || batchRunning) return;
   const original=wxEdit.dataset.original;
+  if (remove && (!original || !window.confirm("从工作台删除视频号「"+original+"」？\n该账号将停止参与发布和自动排期。保留素材、发布记录和平台账号，已提交的定时发布不受影响。"))) return;
+  wxSave.disabled=wxDelete.disabled=true;
   try {
-    const {name}=await postWorkbench("/api/workbench/wechat-account",{original,name:wxName.value.trim(),role:wxRole.value});
+    const payload=remove ? {action:"delete",original} : {original,name:wxName.value.trim(),role:wxRole.value};
+    const {name}=await postWorkbench("/api/workbench/wechat-account",payload);
     wxEdit.close();
     const loaded=await fetchWorkbenchStatus();
     await refresh();
     renderQueue();
-    showLoginNotice(loaded ? "视频号「"+name+"」已保存，点击登录发布页即可切换" : "已保存，请刷新账号列表");
+    const result="视频号「"+name+"」"+(remove?"已从工作台删除":"已保存");
+    showLoginNotice(loaded ? result : result+"，请刷新账号列表");
   } catch (err) {
-    byId("wx-edit-message").textContent=err.message || "保存失败，请刷新重试";
-  } finally { save.disabled=false; }
-};
+    byId("wx-edit-message").textContent=err.message || "操作失败，请刷新重试";
+  } finally { wxSave.disabled=wxDelete.disabled=false; }
+}
 
 function renderLoginMenu() {
   const items = [];
@@ -779,7 +784,7 @@ function buildPublishSection(entry, section = node("section","publish-panel")) {
       targets.push({...a,dy:true,record:recorded[a.label]});
     }
   }
-  if (workbench.installed) {
+  if (workbench.installed && !workbench.removedWechat?.includes(entry.suggestedWechat)) {
     const names = new Set(entry.suggestedWechat ? [entry.suggestedWechat] : workbench.accounts || []);
     if (!entry.suggestedWechat) names.add("");
     for (const name of names) {
@@ -929,7 +934,7 @@ function buildPublishSection(entry, section = node("section","publish-panel")) {
 
 function friendlyError(error) {
   const text = error?.message || "";
-  if (/请先关闭视频号发布页|未找到本机 Google Chrome/.test(text)) return text;
+  if (/请先关闭视频号发布页|未找到本机 Google Chrome|视频号已从工作台删除/.test(text)) return text;
   if (/已标记|已存在|限定发布|待补齐|定时格式|未找到指定|已有任务|封面与|图片损坏|需要 [34]:|实际尺寸|请至少上传|视频格式不支持|作品目录|发布文案仅支持|上传内容超出|请填写有效|标题必须|短标题必须|发布文案（简介正文）|请填写发布文案/.test(text)
       && !/[A-Za-z]:\\|\n/.test(text)) return text.slice(0,110);
   return "操作未完成，请刷新后核对作品和账号。";

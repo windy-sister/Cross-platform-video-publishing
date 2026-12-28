@@ -298,7 +298,7 @@ function Get-KnownAccountNames {
     $wechatAccounts = Join-Path $Workspace 'wechat-accounts.json'
     if (Test-Path -LiteralPath $wechatAccounts) {
       $wa = Get-Content -LiteralPath $wechatAccounts -Raw -Encoding UTF8 | ConvertFrom-Json
-      $names += @($wa | ForEach-Object { $_.name })
+      $names += @($wa | Where-Object { -not $_.removed } | ForEach-Object { $_.name })
     }
   } catch {}
   # 已采集过的账号目录

@@ -146,6 +146,12 @@ test('视频号 · 离线切换、同名拦截、身份复核和未保存作品�
   fs.writeFileSync(dest,JSON.stringify([{name:target,managed:true,previousNames:['曾用名'],role:'运营者'}]));
   await cli(port,'--list',dest);
   assert.deepEqual(JSON.parse(fs.readFileSync(dest)).find(a=>a.name===target).previousNames,['曾用名']);
+  fs.writeFileSync(dest,JSON.stringify([{name:target,removed:true,previousNames:['原名']}]));
+  await cli(port,'--list',dest);
+  const refreshed=JSON.parse(fs.readFileSync(dest));
+  assert.equal(refreshed.filter(r=>r.name===target).length,1);
+  assert.ok(refreshed.find(r=>r.name===target).removed);
+  assert.ok(refreshed.some(r=>r.name==='测试乙' && !r.removed));
   // 授权回跳时失效的执行上下文应重读，未保存的作品仍须拦截。
   let reads=0;
   const {assertNoPendingWork}=await import('../tools/sph/account-panel.mjs');

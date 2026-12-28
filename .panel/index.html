@@ -7,8 +7,8 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1">
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
   <link rel="apple-touch-icon" href="/icon.png?v=1">
-  <link rel="stylesheet" href="/panel.css?v=26">
-  <script src="/panel.js?v=42" defer></script>
+  <link rel="stylesheet" href="/panel.css?v=27">
+  <script src="/panel.js?v=43" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -98,7 +98,10 @@
       </select></label>
       <p id="wx-edit-help">只更新本地登记，不修改平台昵称。改名后原作品分配和发布记录会跟随新名称。</p>
       <p id="wx-edit-message" class="feedback" data-error="true" role="alert"></p>
-      <button id="wx-edit-save" class="button primary" type="submit">保存</button>
+      <div class="wx-edit-actions">
+        <button id="wx-edit-delete" type="button" class="text-button" hidden>删除账号</button>
+        <button id="wx-edit-save" class="button primary" type="submit">保存</button>
+      </div>
     </form>
   </dialog>
 

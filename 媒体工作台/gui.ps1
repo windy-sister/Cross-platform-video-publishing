@@ -693,7 +693,7 @@ function Get-KnownAccountNames {
     $wa = Join-Path $script:DataWorkspace 'wechat-accounts.json'
     if (Test-Path -LiteralPath $wa) {
       $list = Get-Content -LiteralPath $wa -Raw -Encoding UTF8 | ConvertFrom-Json
-      $names += @($list | ForEach-Object { $_.name })
+      $names += @($list | Where-Object { -not $_.removed } | ForEach-Object { $_.name })
     }
   } catch {}
   # 已采集过的账号目录
@@ -1026,6 +1026,7 @@ function Load-KnownAccounts {
   $cache = Join-Path $workspace 'wechat-accounts.json'
   if (Test-Path -LiteralPath $cache) {
     foreach ($a in (Get-Content -LiteralPath $cache -Raw -Encoding UTF8 | ConvertFrom-Json)) {
+      if ($a.removed) { continue }
       $operator = $a.role -eq '运营者'
       if (-not $operator -and -not $chkAdmins.Checked) { continue }
       $idx = $grid.Rows.Add($operator, $a.name, '—', '待采集', $a.role)

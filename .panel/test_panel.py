@@ -217,6 +217,34 @@ class LedgerAndGuardTests(ExampleAccountTests):
         server.save_wechat_account(wb,{"original":"新频道二","name":"示例频道"})
         self.assertEqual(server.get_snapshot(self.tmp)["entries"][0]["suggestedWechat"],"示例频道")
 
+    def test_remove_wechat_preserves_history_and_disables_stale_jobs(self):
+        wb = server.workbench_dir(self.tmp)
+        server.save_wechat_account(wb, {"name":"示例频道","role":"运营者"})
+        server.save_wechat_account(wb, {"original":"示例频道","name":"频道新名"})
+        ledger = self.tmp / "发布管理.md"
+        before = ledger.read_bytes()
+        remove = {"action":"delete","original":"频道新名"}
+        with patch.object(server,"CURRENT_RUN",{"status":"running"}), self.assertRaises(RuntimeError):
+            server.save_wechat_account(wb,remove)
+        self.assertEqual(server.load_wechat_accounts(wb),["频道新名"])
+        self.assertTrue(server.save_wechat_account(wb,remove)["removed"])
+        self.assertEqual(server.load_wechat_accounts(wb),[])
+        self.assertEqual(server.wechat_records(wb),[])
+        self.assertEqual(server.removed_wechat_names(wb),["频道新名"])
+        self.assertEqual(server.get_snapshot(self.tmp)["entries"][0]["suggestedWechat"],"频道新名")
+        self.assertEqual(before,ledger.read_bytes())
+        for name in ("示例频道","频道新名"):
+            with self.assertRaises(ValueError):
+                server.prepare_workbench_batch(self.tmp,wb,"待发布/测试作品",name,"","old-job")
+        for invalid in [remove,{"action":"delete"},{"action":"delete","original":"频道新名","name":"其他"}]:
+            with self.assertRaises(ValueError):
+                server.save_wechat_account(wb,invalid)
+        server.save_wechat_account(wb,{"name":"频道新名","role":"管理员"})
+        self.assertEqual(server.load_wechat_accounts(wb),["频道新名"])
+        self.assertEqual(server.removed_wechat_names(wb),[])
+        self.assertEqual(server.wechat_aliases(wb),{"示例频道":"频道新名"})
+        self.assertEqual(before,ledger.read_bytes())
+
     def test_ledger_update_and_state_move(self):
         server.update_ledger_row(self.tmp, "测试作品", updates={"抖音 @demoA": "已发布 · 2026-12-11 10:00"})
         new_id = server.move_entry_state(self.tmp, "待发布/测试作品", "发布中")
@@ -423,6 +451,10 @@ class LedgerAndGuardTests(ExampleAccountTests):
                 post(switch,{"account":"新账号"})
             post(switch,{"account":"改名后"})
             self.assertEqual(node.call_args.args[2][-2:],["--switch","改名后"])
+            self.assertTrue(post(edit,{"action":"delete","original":"改名后"})["removed"])
+            self.assertEqual(server.load_wechat_accounts(wb),["示例频道"])
+            with self.assertRaises(HTTPError):
+                post(switch,{"account":"改名后"})
 
     def test_wechat_batch_window_options(self):
         wb = server.workbench_dir(self.tmp)

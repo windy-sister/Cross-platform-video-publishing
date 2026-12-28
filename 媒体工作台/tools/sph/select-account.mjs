@@ -49,6 +49,7 @@ function registeredRole(name) {
   if (!fs.existsSync(file)) return '';
   const data=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
   const records=(Array.isArray(data) ? data : data.accounts || []).filter(a=>(typeof a==='string'?a:a?.name||a?.nickname||a?.account)===name);
+  if (records.some(r=>r?.removed)) throw new Error('该视频号已从工作台删除');
   if (records.length>1) throw new Error('登记列表里有同名视频号，已停止选号');
   return records[0]?.role || '';
 }
@@ -88,13 +89,17 @@ async function run() {
     if (action==='--panel') return await hasAccountPicker(page) ? 0 : 1;
     if (action==='--list') {
       const rows=await accountPanel(page,{timeout:18000});
-      const accounts=rows.filter(r=>r.role).map(({name,role})=>({name,role}));
+      let accounts=rows.filter(r=>r.role).map(({name,role})=>({name,role}));
       if (!accounts.length) return 3;
       // 平台刷新仅提供现名和角色，保留本机登记的曾用名和其它登录下的账号。
       let data=[];
       if (fs.existsSync(arg)) {
         data=JSON.parse(fs.readFileSync(arg,'utf8').replace(/^\uFEFF/,''));
         const records=Array.isArray(data)?data:data.accounts;
+        const removed=records.filter(r=>r?.removed);
+        const excluded=new Set(removed.flatMap(r=>[r.name,...(r.previousNames||[])]));
+        accounts=accounts.filter(a=>!excluded.has(a.name));
+        accounts.push(...removed);
         for (const saved of records.filter(r=>r?.managed)) {
           if (accounts.some(a=>saved.previousNames?.includes(a.name))) throw new Error('刷新列表中出现视频号曾用名，请核对后再更新');
           const found=accounts.filter(a=>a.name===saved.name);
