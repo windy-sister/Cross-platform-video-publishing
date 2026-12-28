@@ -3,6 +3,57 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
 
+test('登录菜单直接选择视频号，编辑名称和角色后仅按新昵称切换，无需选择微信', async t=>{
+  const browser=await chromium.launch({channel:'chrome',headless:true});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:375,height:780}});
+  page.setDefaultTimeout(4000);
+  const dir=path.resolve(import.meta.dirname,'../../.panel');
+  const accounts=[{name:'账号甲',role:'管理员'}],calls=[],errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/*',route=>{
+    const req=route.request(),url=new URL(req.url()).pathname;
+    const json=data=>route.fulfill({json:data});
+    if(url==='/api/pool') return json({entries:[],wechatSwitch:true,requiredCovers:['34'],counts:{},issues:[],now:new Date().toISOString()});
+    if(url==='/api/workbench/status') return json({installed:true,accounts:accounts.map(a=>a.name),wechatAccounts:accounts});
+    if(req.method()==='POST') {
+      const data=req.postDataJSON();
+      calls.push([url,data]);
+      if(url==='/api/workbench/wechat-account') {
+        const {original,name,role}=data;
+        if (original) accounts[0]={name,role}; else accounts.push({name,role});
+        return json({ok:true,name});
+      }
+      return json({id:'switch',status:'running'});
+    }
+    if(['/','/panel.js','/panel.css'].includes(url)) return route.fulfill({path:path.join(dir,url==='/'?'index.html':url.slice(1))});
+    return route.fulfill({status:404});
+  });
+  await page.goto('http://127.0.0.1:38180/');
+  await page.click('#login-open');
+  await page.getByRole('button',{name:'编辑视频号 账号甲'}).click();
+  assert.equal(await page.inputValue('#wx-edit-role'),'管理员');
+  await page.fill('#wx-edit-name','账号乙');
+  await page.selectOption('#wx-edit-role','运营者');
+  await page.click('#wx-edit-save');
+  await page.locator('#login-notice').filter({hasText:'账号乙'}).waitFor();
+  await page.click('#login-open');
+  assert.equal(await page.locator('#login-options').getByText('账号甲').count(),0);
+  await page.getByRole('button',{name:'＋ 添加视频号'}).click();
+  await page.fill('#wx-edit-name','账号丙');
+  await page.click('#wx-edit-save');
+  await page.locator('#login-notice').filter({hasText:'账号丙'}).waitFor();
+  await page.click('#login-open');
+  await page.getByRole('button',{name:'账号乙',exact:true}).click();
+  await page.waitForLoadState('networkidle');
+  assert.deepEqual(calls,[
+    ['/api/workbench/wechat-account',{original:'账号甲',name:'账号乙',role:'运营者'}],
+    ['/api/workbench/wechat-account',{original:'',name:'账号丙',role:''}],
+    ['/api/workbench/switch-account',{account:'账号乙'}]
+  ]);
+  assert.deepEqual(errors,[]);
+});
+
 test('单页发布 · 账号范围、立即、定时、草稿和精简提示（模拟请求）', async t=>{
   const browser=await chromium.launch({channel:'chrome',headless:true});
   t.after(()=>browser.close());

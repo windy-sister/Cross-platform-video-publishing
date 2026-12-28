@@ -7,8 +7,8 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1">
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
   <link rel="apple-touch-icon" href="/icon.png?v=1">
-  <link rel="stylesheet" href="/panel.css?v=25">
-  <script src="/panel.js?v=41" defer></script>
+  <link rel="stylesheet" href="/panel.css?v=26">
+  <script src="/panel.js?v=42" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -85,6 +85,22 @@
       <div id="works" aria-live="polite"><div class="empty">正在读取作品…</div></div>
     </section>
   </main>
+
+  <dialog id="wx-edit" aria-labelledby="wx-edit-title">
+    <div class="dialog-header">
+      <h2 id="wx-edit-title">编辑视频号</h2>
+      <button class="close" id="wx-edit-close" type="button" aria-label="关闭账号编辑"><span data-icon="close"></span></button>
+    </div>
+    <form id="wx-edit-form">
+      <label class="field">视频号名称<input required maxlength="64" id="wx-edit-name" autocomplete="off" placeholder="与视频号助手显示的昵称一致"></label>
+      <label class="field">账号角色<select id="wx-edit-role">
+        <option value="">自动识别</option><option>管理员</option><option>运营者</option>
+      </select></label>
+      <p id="wx-edit-help">只更新本地登记，不修改平台昵称。改名后原作品分配和发布记录会跟随新名称。</p>
+      <p id="wx-edit-message" class="feedback" data-error="true" role="alert"></p>
+      <button id="wx-edit-save" class="button primary" type="submit">保存</button>
+    </form>
+  </dialog>
 
   <dialog class="details upload-dialog" id="upload-dialog" aria-labelledby="upload-title">
     <div class="dialog-header">

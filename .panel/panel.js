@@ -421,6 +421,8 @@ function taskMessage(run) {
     if (run.status==="completed") return "已核对视频号「"+run.account+"」。自动发布前请关闭此视频号窗口。";
     if (run.status==="cancelled") return "已停止换号，请核对当前登录账号";
     if (run.status==="failed") {
+      if (/存在同名视频号|同名视频号，已停止/.test(log)) return "有多个同名视频号，已停止切换，请核对账号名称";
+      if (/账号角色与登记不符/.test(log)) return "账号角色不符，请在登录发布页中编辑视频号角色";
       if (log.includes("未保存的作品")) return "请先处理发布页中未保存的作品，再切换视频号";
       if (log.includes("只保留一个")) return "请只保留一个视频号助手标签页，再切换账号";
       return "未确认目标账号，请关闭旧的视频号窗口后重试";
@@ -636,13 +638,56 @@ async function switchWechat(account, feedback) {
   }
 }
 
+const wxEdit=byId("wx-edit"), wxName=byId("wx-edit-name"), wxRole=byId("wx-edit-role");
+function editWechat(record={}) {
+  closeLoginMenu();
+  if (batchRunning || sending || workbench?.activeRun?.status==="running") return showLoginNotice("请等当前任务结束后再编辑账号");
+  wxEdit.dataset.original=record.name || "";
+  byId("wx-edit-title").textContent=record.name?"编辑视频号":"添加视频号";
+  wxName.value=record.name || "";
+  wxRole.value=record.role || "";
+  byId("wx-edit-message").textContent="";
+  wxEdit.showModal();
+  wxName.select();
+}
+byId("wx-edit-close").onclick=()=>wxEdit.close();
+byId("wx-edit-form").onsubmit=async event=>{
+  event.preventDefault();
+  const save=byId("wx-edit-save");
+  if (save.disabled || batchRunning) return;
+  save.disabled=true;
+  const original=wxEdit.dataset.original;
+  try {
+    const {name}=await postWorkbench("/api/workbench/wechat-account",{original,name:wxName.value.trim(),role:wxRole.value});
+    wxEdit.close();
+    const loaded=await fetchWorkbenchStatus();
+    await refresh();
+    renderQueue();
+    showLoginNotice(loaded ? "视频号「"+name+"」已保存，点击登录发布页即可切换" : "已保存，请刷新账号列表");
+  } catch (err) {
+    byId("wx-edit-message").textContent=err.message || "保存失败，请刷新重试";
+  } finally { save.disabled=false; }
+};
+
 function renderLoginMenu() {
   const items = [];
   if (workbench?.installed) {
     const button = control("视频号助手","",()=>openLogin({dy:false}));
     button.prepend(icon("camera"));
     items.push(button);
-    if (workbench.accounts?.length) {
+    if (Array.isArray(workbench.wechatAccounts)) {
+      items.push(node("small","","切换视频号"));
+      for (const record of workbench.wechatAccounts) {
+        const row=node("div","wx-menu-row");
+        const select=control(record.name,"",()=>switchWechat(record.name));
+        select.title=record.name;
+        const edit=control("编辑","",()=>editWechat(record));
+        edit.setAttribute("aria-label","编辑视频号 "+record.name);
+        row.append(select,edit);
+        items.push(row);
+      }
+      items.push(control("＋ 添加视频号","wx-menu-add",()=>editWechat()));
+    } else if (workbench.accounts?.length) {
       const picker=node("details");
       picker.append(node("summary","","切换视频号"));
       for (const name of workbench.accounts) {

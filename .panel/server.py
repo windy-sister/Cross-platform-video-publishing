@@ -290,6 +290,7 @@ def format_copy_for_workbench(raw_copy, fallback_title, schedule=""):
 
 def read_ledger(root):
     text = read_text(root / "发布管理.md")
+    aliases = wechat_aliases(workbench_dir(root))
     table = text.split("## 发布台账", 1)[-1]
     header = []
     rows = {}
@@ -301,6 +302,8 @@ def read_ledger(root):
             header = cells
         elif header and len(cells) == len(header) and not cells[0].startswith("---"):
             row = dict(zip(header, cells))
+            if aliases and "微信视频号" in row:
+                row["微信视频号"] = current_wechat_status(row["微信视频号"], aliases)
             name = row["素材目录"].strip(" \x60").replace("\\", "/").rstrip("/").split("/")[-1]
             if name:
                 rows[name] = row
@@ -436,17 +439,20 @@ def file_item(state, entry, path):
 
 def extract_wechat_account(scope_text, ledger_status):
     for text in (scope_text or "", ledger_status or ""):
+        quoted = re.search(r"视频号\s*[「『“\"'《]([^」』”\"'》\r\n]+)[」』”\"'》]", text)
+        if quoted:
+            return quoted.group(1).strip()
         m = re.search(r"视频号[「『\"'《]?([A-Za-z0-9_\-\u4e00-\u9fff]{2,32})[」』\"'》]?", text)
         if m and m.group(1) not in {"助手", "短标题", "未提交", "已发布", "不发布"}:
             return m.group(1)
     if ledger_status:
-        m = re.match(r"^\s*([A-Za-z0-9_\-\u4e00-\u9fff]{2,32})\s+(?:未提交|已排期|发布中|审核中|已发布|已提交)", ledger_status)
+        m = re.match(r"^\s*(.+?)\s+(?:未提交|已排期|发布中|审核中|已发布|已提交)", ledger_status)
         if m and m.group(1) not in {"新视频号", "不发布", "未登记"}:
             return m.group(1)
     return ""
 
 
-def collect_entry(root, state, name, directory, files, row):
+def collect_entry(root, state, name, directory, files, row, aliases=None):
     files = [path for path in files if path.is_file() and path.resolve().is_relative_to(root)]
     videos = sorted(
         (p for p in files if p.suffix.lower() in VIDEO_TYPES),
@@ -471,7 +477,8 @@ def collect_entry(root, state, name, directory, files, row):
         "scope": "",
         "warnings": ["缺少发布文案文件"],
     }
-    scope = read_text(scope_file).strip() if scope_file is not None else parsed["scope"]
+    parsed["scope"] = current_wechat_scope(parsed["scope"], aliases)
+    scope = current_wechat_scope(read_text(scope_file).strip(), aliases) if scope_file is not None else parsed["scope"]
     title = row.get("作品") or parsed["title"] or name.replace("_", " ")
     accounts = [
         {"name": account, "status": row.get(account) or "未登记"}
@@ -596,6 +603,7 @@ DEFAULT_SLOTS = ("08:00", "14:30", "21:00")
 
 def get_snapshot(root):
     issues = []
+    aliases = wechat_aliases(workbench_dir(root))
     try:
         rows, _ = read_ledger(root)
     except (OSError, UnicodeError):
@@ -612,14 +620,14 @@ def get_snapshot(root):
         for directory in children:
             if directory.name.startswith(".") or not directory.is_dir() or not directory.resolve().is_relative_to(root):
                 continue
-            entry = collect_entry(root, state, directory.name, directory.name, directory.iterdir(), rows.get(directory.name, {}))
+            entry = collect_entry(root, state, directory.name, directory.name, directory.iterdir(), rows.get(directory.name, {}), aliases)
             if entry:
                 discovered.add(directory.name)
                 entries.append(entry)
         direct = [path for path in children if path.is_file()]
         for video in (path for path in direct if path.suffix.lower() in VIDEO_TYPES):
             associated = [path for path in direct if path == video or path.stem.startswith(video.stem + "_")]
-            entry = collect_entry(root, state, video.stem, "", associated, rows.get(video.stem, {}))
+            entry = collect_entry(root, state, video.stem, "", associated, rows.get(video.stem, {}), aliases)
             if entry:
                 discovered.add(video.stem)
                 entries.append(entry)
@@ -662,24 +670,93 @@ def workbench_dir(root):
     return root / "媒体工作台"
 
 
-def load_wechat_accounts(wb_dir):
+def wechat_records(wb_dir, strict=False):
     path = wb_dir / "workspace" / "wechat-accounts.json"
     if not path.is_file():
         return []
     try:
         data = json.loads(read_text(path))
+        if isinstance(data, dict):
+            data = data.get("accounts")
+        if not isinstance(data, list):
+            raise ValueError("无法识别视频号账号列表")
     except (OSError, ValueError):
+        if strict:
+            raise ValueError("视频号账号文件无法读取，未覆盖原文件")
         return []
-    names = []
-    items = data if isinstance(data, list) else data.get("accounts", []) if isinstance(data, dict) else []
-    for item in items:
-        if isinstance(item, str) and item.strip():
-            names.append(item.strip())
-        elif isinstance(item, dict):
-            name = str(item.get("name") or item.get("nickname") or item.get("account") or "").strip()
-            if name:
-                names.append(name)
-    return list(dict.fromkeys(names))
+    records = []
+    for item in data:
+        record = dict(item) if isinstance(item, dict) else {"name":item} if isinstance(item, str) else {}
+        name = str(record.get("name") or record.get("nickname") or record.get("account") or "").strip()
+        previous = record.get("previousNames", [])
+        if not name or not isinstance(previous,list) or not all(isinstance(n,str) and n for n in previous):
+            if strict:
+                raise ValueError("视频号账号记录有误，未覆盖原文件")
+            continue
+        records.append({**record, "name": name})
+    return records
+
+
+def load_wechat_accounts(wb_dir):
+    return list(dict.fromkeys(r["name"] for r in wechat_records(wb_dir)))
+
+
+def wechat_aliases(wb_dir):
+    return {old:r["name"] for r in wechat_records(wb_dir) for old in r.get("previousNames", [])}
+
+
+def current_wechat_status(status, aliases):
+    m = re.match(r"^(.+?)(\s+(?:未提交|已排期|发布中|审核中|已发布|已发表|已提交|待核验|上传中|不发布).*)$",status)
+    return aliases[m[1]] + m[2] if m and m[1] in aliases else status
+
+
+def current_wechat_scope(text, aliases):
+    # 仅解释发布范围内的完整账号名，保留原始文案、历史文件和同名前缀。
+    if not aliases:
+        return text
+    names = "|".join(re.escape(n) for n in sorted(aliases,key=len,reverse=True))
+    pattern = r'(视频号\s*)(?:[「『“"《\x27](' + names + r')[」』”"》\x27]|(' + names + r')(?=$|[、，,。；;\s和与）)]))'
+    return re.sub(pattern,lambda m:m[1]+"「"+aliases[m[2] or m[3]]+"」",text)
+
+
+def save_wechat_account(wb_dir, body):
+    old, name, role = (body.get(k,"") for k in ("original", "name", "role"))
+    if not all(isinstance(s,str) for s in (old,name,role)) or role not in ("", "管理员", "运营者"):
+        raise ValueError("请选择有效的视频号角色")
+    name = name.strip()
+    if (not name or len(name)>64 or name.startswith("-") or re.search(r'[\x00-\x1f<>:"/\\|?*「」『』“”《》\x27,，]',name)
+            or name in ("未提交","不发布","已发布","未登记","已排期") or name.endswith(".")):
+        raise ValueError("请填写有效的视频号名称，不能包含换行、引号、逗号或路径符号")
+    with RUN_LOCK:
+        if CURRENT_RUN and CURRENT_RUN["status"]=="running":
+            raise RuntimeError("有任务正在运行，请稍后再修改账号")
+        path = wb_dir / "workspace" / "wechat-accounts.json"
+        if path.is_symlink() or not path.resolve().is_relative_to(wb_dir.resolve()):
+            raise ValueError("视频号账号文件路径无效")
+        records = wechat_records(wb_dir, strict=True)
+        found = [r for r in records if r["name"] == old]
+        if old and len(found)!=1:
+            raise ValueError("账号已变更或存在同名视频号，请刷新后核对")
+        record = found[0] if old else {}
+        for other in records:
+            if other is not record and (name in [other["name"],*other.get("previousNames",[])] or
+                                        (old and old in other.get("previousNames",[]))):
+                raise ValueError("该名称已被其他视频号使用，请核对账号或曾用名")
+        if not old:
+            records.append(record)
+        elif name != old:
+            record["previousNames"] = [n for n in record.get("previousNames",[]) if n != name] + [old]
+        record.update(name=name, role=role, managed=True)
+        data = json.loads(read_text(path)) if path.exists() else []
+        result = {**data, "accounts":records} if isinstance(data,dict) else records
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix("."+secrets.token_hex(6)+".tmp")
+        try:
+            tmp.write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding="utf-8")
+            os.replace(tmp,path)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return {"ok":True, "name":name}
 
 
 def check_bridge_health():
@@ -762,6 +839,10 @@ def prepare_workbench_batch(root, wb_dir, entry_id, account, schedule, run_id, v
     raw_copy = read_text(copy_file)
     parsed = parse_copy(raw_copy, name.replace("_", " "))
     scope_text = read_text(scope_file).strip() if scope_file else parsed["scope"]
+    aliases = wechat_aliases(wb_dir)
+    if account.strip() in aliases:
+        raise ValueError("视频号已改名，请刷新后选择最新账号")
+    scope_text = current_wechat_scope(scope_text, aliases)
     rows, _ = read_ledger(root)
     row = rows.get(name, {})
     wechat_status = row.get("微信视频号", "")
@@ -1213,6 +1294,18 @@ def check_wechat_window():
         raise RuntimeError("请先关闭视频号发布页的 Chrome 窗口，登录状态会保留")
 
 
+def retained_wechat_window(profile):
+    # 手动选号可接管已保留的批量窗口，避免另开一个标签页后无法确认身份。
+    try:
+        port, endpoint = read_text(profile / "DevToolsActivePort").strip().splitlines()
+        if not port.isdigit() or not 0 < int(port) < 65536 or read_text(profile / "workbench-session").strip() != endpoint:
+            return False
+        with build_opener(ProxyHandler({})).open(f"http://127.0.0.1:{int(port)}/json/version",timeout=1) as resp:
+            return urlsplit(json.load(resp)["webSocketDebuggerUrl"]).path == endpoint
+    except (OSError, ValueError, KeyError):
+        return False
+
+
 def open_wechat_publish_page(wb_dir, switching=False):
     """Use the normal persistent profile of auto-publish.ps1 -SwitchInSession."""
     global WECHAT_LOGIN_PROC
@@ -1226,6 +1319,8 @@ def open_wechat_publish_page(wb_dir, switching=False):
             return
         check_wechat_window()
         profile = wb_dir / ".browser" / "persist-sph-5"
+        if switching and retained_wechat_window(profile):
+            return
         WECHAT_LOGIN_PROC = subprocess.Popen([
             chrome, f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
             "--no-proxy-server",
@@ -1682,6 +1777,7 @@ def get_workbench_status(root):
         "bridgeReady": bridge_ok,
         "desktopReady": desktop_ok,
         "accounts": load_wechat_accounts(wb_dir) if installed else [],
+        "wechatAccounts": [{"name":r["name"],"role":r.get("role","")} for r in wechat_records(wb_dir)] if installed else [],
         "douyin": {
             "ready": bool(find_chrome_exe() and find_node_exe(root) and (HERE / "douyin_chrome.mjs").is_file()),
             "accounts": load_douyin_accounts(),
@@ -1829,6 +1925,11 @@ class Panel(BaseHTTPRequestHandler):
                                       wb_dir / "logs" / (meta["id"] + ".log"), job)
                 self.reply_json(202, {"id": rec["id"], "status": rec["status"]})
 
+            elif url.path == "/api/workbench/wechat-account":
+                if self.headers.get_content_type() != "application/json" or not isinstance(body,dict):
+                    raise ValueError("请填写视频号账号")
+                wb_dir, _ = self._require_workbench()
+                self.reply_json(200,save_wechat_account(wb_dir,body))
             elif url.path == "/api/workbench/login":
                 if self.headers.get_content_type() != "application/json" or body != {}:
                     raise ValueError("登录仅支持打开视频号发布页")

@@ -132,6 +132,20 @@ test('视频号 · 离线切换、同名拦截、身份复核和未保存作品�
   assert.equal(identity,target);
   assert.equal(exits,3);
   assert.deepEqual(requests,[target,target,target]);
+  // 同名角色既出现在标签页也出现在账号行，直切仍应命中正确角色且不触发退出。
+  identity=current;
+  await page.setContent('<button role="tab" onclick="document.querySelector(\'section\').hidden=false">运营者</button>'+
+    '<div class="finder-item"><span>测试乙</span><br><span>运营者</span></div>'+
+    '<section hidden>'+row(target)+'</section>');
+  const direct=await cli(portFile,'--switch',target);
+  assert.match(direct.stdout,/已确认目标视频号/);
+  assert.equal(identity,target);
+  assert.equal(exits,3);
+  assert.deepEqual(requests,[target,target,target,target]);
+  const dest=path.join(dir,'managed.json');
+  fs.writeFileSync(dest,JSON.stringify([{name:target,managed:true,previousNames:['曾用名'],role:'运营者'}]));
+  await cli(port,'--list',dest);
+  assert.deepEqual(JSON.parse(fs.readFileSync(dest)).find(a=>a.name===target).previousNames,['曾用名']);
   // 授权回跳时失效的执行上下文应重读，未保存的作品仍须拦截。
   let reads=0;
   const {assertNoPendingWork}=await import('../tools/sph/account-panel.mjs');

@@ -185,6 +185,38 @@ class LedgerAndGuardTests(ExampleAccountTests):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_video_account_rename_preserves_scope_ledger_and_roles(self):
+        wb = server.workbench_dir(self.tmp)
+        cache = wb / "workspace" / "wechat-accounts.json"
+        cache.parent.mkdir(parents=True)
+        cache.write_text('{"version":2,"accounts":["示例频道",{"name":"其他号","role":"管理员"}]}', encoding="utf8")
+        scope = self.folder / "发布范围.txt"
+        scope.write_text("仅限视频号「示例频道」，抖音「示例频道」不发布。", encoding="utf8")
+        ledger = self.tmp / "发布管理.md"
+        before = (scope.read_bytes(), ledger.read_bytes())
+        server.save_wechat_account(wb, {"original":"示例频道","name":"新频道","role":"运营者"})
+        server.save_wechat_account(wb, {"original":"新频道","name":"新频道二","role":"管理员"})
+        data = json.loads(cache.read_text(encoding="utf8"))
+        self.assertEqual(data["version"],2)
+        self.assertEqual(data["accounts"][0]["role"],"管理员")
+        self.assertEqual(server.load_wechat_accounts(wb), ["新频道二","其他号"])
+        entry = server.get_snapshot(self.tmp)["entries"][0]
+        self.assertEqual(entry["suggestedWechat"],"新频道二")
+        self.assertEqual(entry["accounts"][-1]["status"],"新频道二 未提交")
+        self.assertEqual(entry["scope"],"仅限视频号「新频道二」，抖音「示例频道」不发布。")
+        self.assertEqual(server.current_wechat_scope("视频号「新频道日报」",server.wechat_aliases(wb)),"视频号「新频道日报」")
+        self.assertEqual((scope.read_bytes(),ledger.read_bytes()),before)
+        server.prepare_workbench_batch(self.tmp,wb,entry["id"],"新频道二","","local-test")
+        with self.assertRaises(ValueError):
+            server.prepare_workbench_batch(self.tmp,wb,entry["id"],"示例频道","","stale-test")
+        for value in ["示例频道","其他号","","--list","a/b"]:
+            with self.assertRaises(ValueError):
+                server.save_wechat_account(wb,{"name":value})
+        server.update_ledger_row(self.tmp,"测试作品",updates={"微信视频号":"示例频道 已排期 · 2030-03-01 08:00"})
+        self.assertEqual(server.read_ledger(self.tmp)[0]["测试作品"]["微信视频号"],"新频道二 已排期 · 2030-03-01 08:00")
+        server.save_wechat_account(wb,{"original":"新频道二","name":"示例频道"})
+        self.assertEqual(server.get_snapshot(self.tmp)["entries"][0]["suggestedWechat"],"示例频道")
+
     def test_ledger_update_and_state_move(self):
         server.update_ledger_row(self.tmp, "测试作品", updates={"抖音 @demoA": "已发布 · 2026-12-11 10:00"})
         new_id = server.move_entry_state(self.tmp, "待发布/测试作品", "发布中")
@@ -384,6 +416,13 @@ class LedgerAndGuardTests(ExampleAccountTests):
             self.assertEqual(node.call_args.args[1]["action"], "wechat-switch")
             self.assertEqual(node.call_args.args[2][-2:], ["--switch","示例频道"])
             launch.assert_called_once()
+            edit = "/api/workbench/wechat-account"
+            self.assertTrue(post(edit,{"name":"新账号","role":"运营者"})["ok"])
+            self.assertTrue(post(edit,{"name":"改名后","original":"新账号","role":"管理员"})["ok"])
+            with self.assertRaises(HTTPError):
+                post(switch,{"account":"新账号"})
+            post(switch,{"account":"改名后"})
+            self.assertEqual(node.call_args.args[2][-2:],["--switch","改名后"])
 
     def test_wechat_batch_window_options(self):
         wb = server.workbench_dir(self.tmp)

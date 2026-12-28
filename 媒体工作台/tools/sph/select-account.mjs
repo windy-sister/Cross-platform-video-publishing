@@ -48,7 +48,7 @@ function registeredRole(name) {
   const file=new URL('../../workspace/wechat-accounts.json',import.meta.url);
   if (!fs.existsSync(file)) return '';
   const data=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
-  const records=(Array.isArray(data) ? data : data.accounts || []).filter(a=>a?.name===name);
+  const records=(Array.isArray(data) ? data : data.accounts || []).filter(a=>(typeof a==='string'?a:a?.name||a?.nickname||a?.account)===name);
   if (records.length>1) throw new Error('登记列表里有同名视频号，已停止选号');
   return records[0]?.role || '';
 }
@@ -90,7 +90,20 @@ async function run() {
       const rows=await accountPanel(page,{timeout:18000});
       const accounts=rows.filter(r=>r.role).map(({name,role})=>({name,role}));
       if (!accounts.length) return 3;
-      fs.writeFileSync(arg+'.tmp',JSON.stringify(accounts));
+      // 平台刷新仅提供现名和角色，保留本机登记的曾用名和其它登录下的账号。
+      let data=[];
+      if (fs.existsSync(arg)) {
+        data=JSON.parse(fs.readFileSync(arg,'utf8').replace(/^\uFEFF/,''));
+        const records=Array.isArray(data)?data:data.accounts;
+        for (const saved of records.filter(r=>r?.managed)) {
+          if (accounts.some(a=>saved.previousNames?.includes(a.name))) throw new Error('刷新列表中出现视频号曾用名，请核对后再更新');
+          const found=accounts.filter(a=>a.name===saved.name);
+          if (found.length>1) throw new Error('存在同名视频号，已保留原账号记录');
+          if (found.length) Object.assign(found[0],saved);
+          else accounts.push(saved);
+        }
+      }
+      fs.writeFileSync(arg+'.tmp',JSON.stringify(Array.isArray(data)?accounts:{...data,accounts}));
       fs.renameSync(arg+'.tmp',arg);
       return 0;
     }
@@ -98,6 +111,7 @@ async function run() {
     const target=manual ? arg : action;
     if (!target) return 3;
     const role=registeredRole(target);
+    let selectedInSession=false;
     await page.bringToFront();
     if (manual) {
       await assertNoPendingWork(page);
@@ -108,6 +122,14 @@ async function run() {
         if (current===target) return 0;
         if (current) {
           if (loggedOut) break; // 重新授权又进入默认号，只尝试一次列表切换。
+          const direct=await chooseAccount(page,target,{role,timeout:2000});
+          if (direct==='selected') {
+            selectedInSession=true;
+            break;
+          }
+          if (direct==='ambiguous') throw new Error('存在同名视频号，未自动选择');
+          if (direct==='wrong-role') throw new Error('账号角色与登记不符，未自动选择');
+          await assertNoPendingWork(page);
           console.log('账号不符，正在退出当前视频号：'+current);
           const result=await logoutMismatch(page,target);
           if (result==='matched') return 0;
@@ -152,7 +174,7 @@ async function run() {
       console.log('正在切换视频号：'+target);
     }
     if (role) console.log('按登记角色选择视频号：'+role+' · '+target);
-    const result=await chooseAccount(page,target,{role}).catch(()=>'missing');
+    const result=selectedInSession?'selected':await chooseAccount(page,target,{role}).catch(()=>'missing');
     console.log(result==='selected' ? '已点选目标账号，等待身份核验' :
       result==='ambiguous' ? '存在同名视频号，未自动选择' :
       result==='wrong-role' ? '账号角色与登记不符，未自动选择' : '没有找到可操作的目标账号');

@@ -13,8 +13,8 @@ const avatarSelector = [
 const changeText = /^(?:切换(?:视[频頻]号|账号|帐号|身份)|更换(?:账号|帐号)|账号切换|帐号切换)$/;
 const pause = ms => new Promise(resolve=>setTimeout(resolve,ms));
 const logoutText = /^(?:退出登录|退出登陆|退出当前账号|退出当前帐号)$/;
-const operatorText = /^(?:运营者|运营人员|我运营的视频号)(?:\s*[（(]\d+[）)])?$/;
-const adminText = /^(?:管理员|管理者|我管理的视频号)(?:\s*[（(]\d+[）)])?$/;
+const operatorText = /^(?:运营者|运营人员|我运营的(?:视频号)?|我是运营者)(?:\s*[（(]\s*\d+\s*[）)])?$/;
+const adminText = /^(?:管理员|管理者|我管理的(?:视频号)?|我是管理员)(?:\s*[（(]\s*\d+\s*[）)])?$/;
 const logoutPrompt = /退出(?:当前)?(?:视频号|登录|登陆|账号|帐号)|(?:确定|确认|是否).*退出/;
 const unsafePrompt = /删除|丢失|未保存|桌面微信|退出微信|微信客户端|发表|提交/;
 
@@ -188,8 +188,10 @@ async function readRows(page) {
 async function roleButton(page,text) {
   for (const frame of frames(page)) {
     const tabs=frame.getByText(text).filter({visible:true});
-    if (await tabs.count()===1 && await tabs.evaluate((el,sel)=>!el.closest(sel) &&
-      !!el.closest('[role=tab],[role=tablist],button,[class*="tab-item"],[class*="tabs"],.weui-desktop-tab__nav__item'),rowSelector)) return tabs;
+    // 列表里每个账号也可能显示“管理员”或“运营者”，先排除这些标签再判断唯一性。
+    const indexes=await tabs.evaluateAll((nodes,sel)=>nodes.flatMap((el,i)=>!el.closest(sel) &&
+      el.closest('[role=tab],[role=tablist],button,[class*="tab-item"],[class*="tabs"],.weui-desktop-tab__nav__item') ? [i] : []),rowSelector);
+    if (indexes.length===1) return tabs.nth(indexes[0]);
   }
 }
 
@@ -254,7 +256,14 @@ export async function accountPanel(page,{open=true,timeout=10000,roleTab=null,ta
 export async function chooseAccount(page,target,{timeout=11000,role=''}={}) {
   const operator=/^(运营者|运营人员)$/.test(role);
   const text=operator ? operatorText : adminText;
-  let rows=await accountPanel(page,{timeout,roleTab:role ? text : null,target});
+  let rows=await accountPanel(page,{timeout:role ? timeout : Math.min(timeout,3000),roleTab:role ? text : null,target});
+  if (!role && !rows.some(r=>r.name===target)) {
+    for (const tab of [adminText,operatorText]) {
+      if (!await roleButton(page,tab)) continue;
+      rows=await accountPanel(page,{timeout:Math.min(timeout,2600),roleTab:tab,target});
+      if (rows.some(r=>r.name===target)) break;
+    }
+  }
   // 再读一次，避免懒加载的同名项和排序变化导致错选。
   if (rows.length) {
     await pause(350);

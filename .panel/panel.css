@@ -57,6 +57,17 @@ h2 {font-size:19px;line-height:1.45;font-weight:700;letter-spacing:-.01em}
 #login-options small {display:block;padding:8px 10px}
 #login-options summary {padding:9px 12px;color:var(--blue);font-size:13px;font-weight:500}
 #login-options details button {padding:8px 12px 8px 34px}
+#login-options:has(.wx-menu-row) {width:min(286px,calc(100vw - 108px));min-width:0}
+.wx-menu-row {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+#login-options .wx-menu-row button:first-child {display:block;overflow:hidden;text-overflow:ellipsis}
+#login-options .wx-menu-row button:last-child {color:var(--blue);font-size:12px}
+#login-options .wx-menu-add {color:var(--blue);border-bottom:1px solid var(--line);border-radius:0;margin-bottom:4px}
+#wx-edit {border:0;border-radius:16px;width:min(390px,calc(100vw - 24px));margin:auto;padding:0;color:var(--text);box-shadow:var(--shadow-lg)}
+#wx-edit::backdrop {background:#0f193048}
+#wx-edit-form {padding:20px 24px}
+#wx-edit-form :is(select,input) {width:100%;min-width:0}
+#wx-edit-help {font-size:13px;color:var(--muted)}
+#wx-edit-save {width:100%;margin-top:10px}
 
 #wb-banner>span {flex:1}
 #wb-banner button {flex:none}
