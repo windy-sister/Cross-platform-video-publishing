@@ -432,10 +432,13 @@ function taskMessage(run) {
     return "正在切换并核对视频号…";
   }
   if (run.action==="publish") {
+    if (run.status==="failed" && log.includes("视频号发表页仍在后台，请恢复窗口后再试") && !log.includes("已确认浏览器选中"))
+      return "本条尚未选片。请从任务栏恢复视频号助手，再启动排期";
     if (run.status==="failed" && /视频号发表页仍在后台|未显示上传信号/.test(log))
       return "本条未提交。请查看视频号窗口，若已出现视频预览，请先处理该视频，避免重复上传";
     if (run.status==="running") {
-      const stage=log.split(/\r?\n/).reverse().find(line=>/视频号发表页在后台|已恢复可见|等待上传启动|正在上传或处理|等待微信确认视频|可编辑 ·|封面3:4 已上传|微信定时发表：|FAIL_REASON/.test(line)) || "";
+      const stage=log.split(/\r?\n/).reverse().find(line=>/等待手动恢复视频号窗口|视频号发表页在后台|已恢复可见|等待上传启动|正在上传或处理|等待微信确认视频|可编辑 ·|封面3:4 已上传|微信定时发表：|FAIL_REASON/.test(line)) || "";
+      if (stage.includes("等待手动恢复视频号窗口")) return "请从任务栏打开视频号助手，2 分钟内恢复可见后自动继续，无需重新点击发布";
       if (stage.includes("视频号发表页在后台")) return "正在恢复视频号窗口，请保持发表页可见";
       if (/等待上传启动|已恢复可见/.test(stage)) return "等待微信开始上传，请保持视频号窗口可见";
       if (/正在上传或处理|等待微信确认视频/.test(stage)) {

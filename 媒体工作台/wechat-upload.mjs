@@ -1,4 +1,15 @@
 import path from 'node:path';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
+
+const visibilityTimeout = 120000;
+const restoreScript = fileURLToPath(new URL('./restore-publish-window.ps1',import.meta.url));
+
+export async function restorePublishWindow(port,profile) {
+  await promisify(execFile)('powershell.exe', ['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',
+    '-File',restoreScript,'-Port',String(port),'-ProfileDir',profile],{windowsHide:true,timeout:12000});
+}
 
 // 在发表页自己的 iframe 中执行。只接收视频控件，不碰封面、图片或其它附件。
 function prepareInput(allowReset, name, size) {
@@ -94,7 +105,7 @@ export async function waitForUpload(read, size, log, {
 } = {}) {
   const start = now();
   const limit = Math.min(1800000, Math.max(300000, 60000 + size / 100));
-  let lastLog = -15000, lastPhase, stable = 0, lastEvidence = start, hiddenSince, lastRestore = -Infinity;
+  let lastLog = -15000, lastPhase, stable = 0, lastEvidence = start, hiddenSince;
   let started = false;
   for (;;) {
     const state = await read();
@@ -103,13 +114,12 @@ export async function waitForUpload(read, size, log, {
     if (phase !== '等待上传启动') started = true;
     // 微信可能等到页面重新可见才发起上传。此时不能重选文件或刷新表单。
     if (state.hidden && phase !== '可编辑') {
-      hiddenSince ??= now();
-      if (now()-hiddenSince >= 20000 || elapsed >= limit) throw new Error('视频号发表页仍在后台，请恢复窗口并核对上传状态');
-      if (now()-lastRestore >= 6000) {
-        lastRestore = now();
+      if (hiddenSince == null) {
         log('视频号发表页在后台，正在恢复窗口，保留已选视频…');
         await restore?.();
+        hiddenSince = now();
       }
+      if (now()-hiddenSince >= visibilityTimeout || elapsed >= limit) throw new Error('视频号发表页仍在后台，请恢复窗口并核对上传状态');
       stable = 0;
       await sleep(500);
       continue;
@@ -137,7 +147,7 @@ export async function waitForUpload(read, size, log, {
   }
 }
 
-export function createVideoUpload(send, contextId, file, size, verifyFile, log) {
+export function createVideoUpload(send, contextId, file, size, verifyFile, log, restoreWindow) {
   const evaluate = async (fn, returnByValue, ...args) => {
     const argList = args.map(a => JSON.stringify(a)).join(',');
     const res = await send('Runtime.evaluate', {contextId, expression:'(' + fn.toString() + ')(' + argList + ')', returnByValue});
@@ -145,23 +155,33 @@ export function createVideoUpload(send, contextId, file, size, verifyFile, log) 
     return res.result;
   };
   const read = async () => (await evaluate(inspectForm,true)).value;
-  const restore = async () => {
+  const restore = async (sleep) => {
     // 只还原当前发表页所在的最小化窗口，保留原有大小和登录。
     try {
       const {windowId,bounds} = await send('Browser.getWindowForTarget',{});
       if (bounds?.windowState === 'minimized') {
         await send('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}});
       }
-    } catch { /* 部分浏览器只支持激活标签页，后续以实际可见性为准。 */ }
-    await send('Page.bringToFront',{});
+    } catch { log('浏览器未能还原窗口，继续核对可见性'); }
+    await send('Page.bringToFront',{}).catch(()=>log('浏览器未能激活发表页'));
+    await sleep(400);
+    if (!(await read()).hidden) return;
+    if (restoreWindow) {
+      log('视频号发表页在后台，正在通过 Windows 恢复发布窗口…');
+      try { await restoreWindow(); }
+      catch { log('Windows 未能还原指定发布窗口'); }
+      await sleep(500);
+    }
+    if ((await read()).hidden) log('等待手动恢复视频号窗口，请从任务栏打开视频号助手，2 分钟内恢复可见后自动继续');
   };
   const select = async (allowReset, sleep) => {
     let initial = await read();
     if (initial.hidden) {
       log('视频号发表页在后台，正在恢复窗口后再选片…');
-      await restore();
-      for (let i=0; i<20 && initial.hidden; i++) {
-        await sleep(250);
+      await restore(sleep);
+      initial = await read();
+      for (let i=0; i<visibilityTimeout/500 && initial.hidden; i++) {
+        await sleep(500);
         initial = await read();
       }
       if (initial.hidden) throw new Error('视频号发表页仍在后台，请恢复窗口后再试');
@@ -202,14 +222,15 @@ export function createVideoUpload(send, contextId, file, size, verifyFile, log) 
   };
   return {
     async upload({retryNoSignal = true, firstNoSignalMs = 15000, sleep = ms => new Promise(r => setTimeout(r, ms))} = {}) {
+      const waitOptions = {sleep,restore:()=>restore(sleep)};
       await select(false,sleep);
       try {
-        await waitForUpload(read, size, log, {noSignalMs: retryNoSignal ? firstNoSignalMs : 30000, sleep, restore});
+        await waitForUpload(read, size, log, {...waitOptions,noSignalMs: retryNoSignal ? firstNoSignalMs : 30000});
       } catch (err) {
         if (!retryNoSignal || !err.retrySelection) throw err;
         await sleep(1000);
         await select(true,sleep);
-        await waitForUpload(read, size, log, {noSignalMs: 30000, sleep, restore});
+        await waitForUpload(read, size, log, waitOptions);
       }
       verifyFile();
     },

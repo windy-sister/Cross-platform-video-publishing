@@ -515,6 +515,7 @@ function Start-Browser {
       '--no-proxy-server',
       '--host-resolver-rules="MAP localhost.weixin.qq.com 127.0.0.1"',
       '--disable-sync',
+      '--disable-backgrounding-occluded-windows',
       '--disable-site-isolation-trials',
       '--disable-features=msSyncPromo,EdgeSyncPromo,SigninPromo,msImplicitSignin,msFeedback,LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets,PrivateNetworkAccessRespectPreflightResults',
       '--mute-audio',
@@ -1115,6 +1116,7 @@ try {
           }
           Write-Log ("发表第 {0} 条：{1}（landscape={2}）" -f $i, $mp4.Name, $landscape)
           if ($script:Ffprobe) { $args += '--ffprobe=' + $script:Ffprobe }
+          if ($script:ProfileDir -and -not $script:RequestedPort) { $args += '--window-profile=' + $script:ProfileDir }
           $code = Invoke-Node $args $SkillRoot
           if ($targetTime) { $previousTime = $targetTime } else { $previousTime = Get-Date }
           if ($code -eq 20) { Write-Log "第 $i 条已发布或已安排定时发表，跳过"; continue }

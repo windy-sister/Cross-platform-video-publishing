@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
 import {mkdtempSync, writeFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import path from 'node:path';
-import {createVideoUpload,uploadPhase,waitForUpload} from '../wechat-upload.mjs';
+import {createVideoUpload,uploadPhase,waitForUpload,restorePublishWindow} from '../wechat-upload.mjs';
+import {waitChromePort} from './wait-chrome-port.mjs';
 
 const empty = {form:true,size:0,canPost:false,percent:null};
 const ready = {...empty,size:123,canEdit:true,tip:'请填写描述'};
@@ -174,4 +177,90 @@ test('断网 Chrome 只选视频，识别控件重建、微信错误、封面和
   },id,file,123,()=>{},()=>{});
   await assert.rejects(blocked.upload({sleep:async()=>{}}),/仍在后台/);
   assert.equal(events.filter(s=>s==='pick').length,1);
+  let polls=0;
+  await blocked.upload({sleep:async()=>{
+    if (++polls===35) await page.evaluate(()=>window.front=true);
+  }});
+  assert.equal(events.filter(s=>s==='pick').length,2);
+});
+
+// 仅在交互式 Windows 桌面显式运行。使用临时目录、断网 Chrome 和本地模拟表单。
+test('Windows 窗口最小化且 Chrome 激活无效时，还原对应窗口后才选择文件',{
+  skip:process.platform!=='win32'||process.env.WORKBENCH_TEST_WINDOW!=='1',timeout:40000
+},async t=>{
+  const dir=mkdtempSync(path.join(tmpdir(),'wx window-'));
+  // 与发布脚本一样直连 Chrome，避免测试框架维持模拟焦点。
+  const child=spawn(path.join(process.env.ProgramFiles,'Google/Chrome/Application/chrome.exe'),[
+    '--user-data-dir='+dir,'--remote-debugging-port=0','--no-first-run','--no-default-browser-check',
+    '--host-resolver-rules=MAP * ~NOTFOUND','--disable-background-networking','--no-proxy-server',
+    '--window-size=720,480','about:blank'
+  ],{stdio:'ignore'});
+  let ws;
+  t.after(async()=>{
+    ws?.close();
+    if (child.exitCode===null) {
+      const exit=once(child,'exit');
+      child.kill();
+      await exit;
+    }
+    rmSync(dir,{recursive:true,force:true,maxRetries:5});
+  });
+  const port=await waitChromePort(path.join(dir,'DevToolsActivePort'));
+  let target;
+  for (let i=0;i<30&&!target;i++) {
+    const pages=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
+    target=pages.find(p=>p.type==='page' && p.url==='about:blank');
+    if (!target) await new Promise(r=>setTimeout(r,100));
+  }
+  ws=new WebSocket(target.webSocketDebuggerUrl);
+  await once(ws,'open');
+  let id,seq=0;
+  const pending=new Map();
+  const sendCommand=(method,params={})=>new Promise((resolve,reject)=>{
+    pending.set(++seq,{resolve,reject});
+    ws.send(JSON.stringify({id:seq,method,params}));
+  });
+  ws.addEventListener('message',ev=>{
+    const m=JSON.parse(ev.data);
+    if (m.method==='Runtime.executionContextCreated' && m.params.context.auxData.isDefault) id=m.params.context.id;
+    const p=pending.get(m.id);
+    if (!p) return;
+    pending.delete(m.id);
+    if (m.error) p.reject(new Error(m.error.message)); else p.resolve(m.result);
+  });
+  await sendCommand('Runtime.enable');
+  await sendCommand('DOM.enable');
+  await sendCommand('Network.enable');
+  await sendCommand('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+  const evaluate=async fn=>(await sendCommand('Runtime.evaluate',{expression:'('+fn.toString()+')()',returnByValue:true})).result.value;
+  const file=path.join(dir,'fixture.mp4');
+  writeFileSync(file,Buffer.alloc(123));
+  await evaluate(()=>{
+    document.body.innerHTML='<div class="post-create-wrap"><div class="upload"><input type=file accept="video/mp4"></div></div>';
+    const root=document.querySelector('.post-create-wrap');
+    const data={postValidState:{canPost:true}};
+    root.__vue__={$data:data};
+    window.picks=[];
+    root.querySelector('input').onchange=e=>{
+      window.picks.push(document.visibilityState);
+      data.postMedia={fileSize:e.target.files[0].size};
+    };
+  });
+  const {windowId}=await sendCommand('Browser.getWindowForTarget');
+  await sendCommand('Browser.setWindowBounds',{windowId,bounds:{windowState:'minimized'}});
+  for (let i=0;i<20 && !(await evaluate(()=>document.hidden));i++) await new Promise(r=>setTimeout(r,100));
+  assert.equal((await sendCommand('Browser.getWindowForTarget')).bounds.windowState,'minimized');
+  assert.equal(await evaluate(()=>document.hidden),true);
+  await assert.rejects(restorePublishWindow(port==='65535'?'65534':'65535',dir),/Profile port changed/);
+  assert.equal(await evaluate(()=>document.hidden),true);
+  const send=(method,params)=>['Browser.setWindowBounds','Page.bringToFront'].includes(method) ? Promise.resolve({}) : sendCommand(method,params);
+  let restored=0;
+  const task=createVideoUpload(send,id,file,123,()=>{},()=>{},async()=>{
+    await restorePublishWindow(port,dir).catch(err=>{console.error(err.stderr);throw err;});
+    restored++;
+  });
+  await task.upload({sleep:ms=>new Promise(r=>setTimeout(r,Math.min(ms,40)))});
+  assert.equal(restored,1);
+  assert.deepEqual(await evaluate(()=>window.picks),['visible']);
+  await sendCommand('Browser.close');
 });

@@ -2,7 +2,7 @@ import {fetchPostPage, findPublished, findCopyAny, normalizeCopy, readFinderIden
 import {readCopy} from './read-copy.mjs';
 import {checkCovers} from './check-covers.mjs';
 import {checkVideo} from './check-video.mjs';
-import {createVideoUpload} from './wechat-upload.mjs';
+import {createVideoUpload,restorePublishWindow} from './wechat-upload.mjs';
 // 校验式“发表”：账号昵称必须匹配，然后直接发表 / 勾选定时间后发表
 // 用法：node publish-video.mjs <端口> <目标视频号昵称> <视频目录> <publish|sched|draft> [--landscape]
 // 退出码：0 成功；4 未确认结果；10-13 账号不符；20 已发表跳过；21 本机有待核对回执；30 素材预检失败；1 其他异常
@@ -242,9 +242,11 @@ const ctx = await openCreateForm();
 
 // 在同一表单里选中文件、核对媒体，最后再核对发表条件。
 const videoSize = fs.statSync(videoPath).size;
+const windowProfile = process.argv.slice(6).find(arg=>arg.startsWith('--window-profile='))?.slice('--window-profile='.length);
 const upload = createVideoUpload(
   (method, params) => race(c.send(method, params), 20000, method),
   ctx, videoPath, videoSize, verifyVideo, T,
+  process.platform==='win32' && windowProfile ? ()=>restorePublishWindow(PORT,windowProfile) : undefined,
 );
 async function checkUpload(action) {
   try {
