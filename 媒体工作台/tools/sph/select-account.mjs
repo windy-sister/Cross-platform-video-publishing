@@ -118,8 +118,8 @@ async function run() {
     const role=registeredRole(target);
     let selectedInSession=false;
     await page.bringToFront();
+    await assertNoPendingWork(page);
     if (manual) {
-      await assertNoPendingWork(page);
       let deadline=Date.now()+90000;
       let quickRequested=false, quickConfirmed=false, confirmAttempts=0, loggedOut=false, prompted=false;
       while (Date.now()<deadline && !page.isClosed()) {
@@ -179,11 +179,12 @@ async function run() {
       console.log('正在切换视频号：'+target);
     }
     if (role) console.log('按登记角色选择视频号：'+role+' · '+target);
-    const result=selectedInSession?'selected':await chooseAccount(page,target,{role}).catch(()=>'missing');
+    const result=selectedInSession?'selected':await chooseAccount(page,target,{role});
     console.log(result==='selected' ? '已点选目标账号，等待身份核验' :
       result==='ambiguous' ? '存在同名视频号，未自动选择' :
       result==='wrong-role' ? '账号角色与登记不符，未自动选择' : '没有找到可操作的目标账号');
-    if (!manual) return result==='selected' ? 0 : result==='ambiguous' ? 4 : 3;
+    // 只有完整检查列表后确实找不到目标，才允许批量任务尝试恢复登录。
+    if (!manual) return {selected:0,ambiguous:4,missing:5,'wrong-role':6}[result] ?? 3;
     const until=Date.now()+90000;
     let prompted=false;
     while (!page.isClosed() && Date.now()<until) {

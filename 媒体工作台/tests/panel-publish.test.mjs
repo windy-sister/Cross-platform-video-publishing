@@ -118,6 +118,12 @@ test('单页发布 · 账号范围、立即、定时、草稿和精简提示（�
     }
   });
   await page.goto('http://127.0.0.1:38180/#overview');
+  const message=(logTail,status='failed')=>page.evaluate(run=>taskMessage(run),
+    {action:'publish',account:'示例号',status,logTail});
+  assert.match(await message('账号不符，正在退出当前视频号\n已退出当前视频号','running'),/正在重新登录并选择「示例号」/);
+  assert.match(await message('重新选号仍未找到目标\n登录/选号失败'),/找不到「示例号」/);
+  assert.match(await message('账号角色与登记不符\n登录/选号失败'),/角色不符/);
+  assert.match(await message('请先处理发布页中未保存的作品\n登录/选号失败'),/未保存的作品/);
   await page.locator('#login-open').click();
   await page.locator('#login-options').getByText('视频号助手').click();
   await page.locator('#login-notice').filter({hasText:'登录视频号助手'}).waitFor();

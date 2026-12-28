@@ -692,17 +692,20 @@ function Invoke-LoginAttempts([string]$Nick,[switch]$List) {
   $lastProgress = $loginStart
 
   $selected=$false
+  $attemptedDirect=$false
   $manualSwitch=$false
   $authorized=$false
   $lastState=''
   while ([datetime]::UtcNow -lt $script:LoginDeadline) {
     $code=Invoke-LoginStep 6 $script:Node $auth
     if ($code -eq 0 -and -not $List) { Write-Log "目标账号身份已确认：$Nick"; return $true }
-    # 批量任务只在当前登录内打开运营者列表，不能退出账号或重启浏览器。
-    $inBatch = $script:ReusedBrowser -or ($KeepBrowser -and $SwitchInSession -and $AllPublish -and $SkipCollect)
-    if ($code -eq 4 -and -not $inBatch -and -not $List -and -not $script:LogoutAttempted -and
+    # 包括批次最后一条。直切失败且复核仍是其他号，才允许退出助手一次。
+    $inBatch = $script:ReusedBrowser -or ($SwitchInSession -and $AllPublish -and $SkipCollect)
+    if ($code -eq 4 -and (-not $inBatch -or $attemptedDirect) -and -not $List -and -not $script:LogoutAttempted -and
         (-not $selected -or [datetime]::UtcNow -ge $verifyUntil)) {
       $script:LogoutAttempted=$true
+      $selected=$false
+      $manualSwitch=$false
       Write-Log "账号不符，正在退出当前视频号，目标：$Nick"
       $script:LoginDeadline=[datetime]::UtcNow.AddSeconds(30)
       $logout=Invoke-LoginStep 26 $script:Node @($selector,"$Port",'--logout-mismatch',$Nick)
@@ -718,8 +721,6 @@ function Invoke-LoginAttempts([string]$Nick,[switch]$List) {
         return $false
       }
       Write-Log "已退出当前视频号，正在重新登录并按登记角色选择：$Nick"
-      $selected=$false
-      $manualSwitch=$false
       $requested=$false
       $authorized=$false
       $authorizedAt=$null
@@ -733,6 +734,11 @@ function Invoke-LoginAttempts([string]$Nick,[switch]$List) {
     }
     if ($selected) {
       if (-not $manualSwitch -and [datetime]::UtcNow -ge $verifyUntil) {
+        if ($inBatch -and $script:LogoutAttempted -and $code -eq 4) {
+          Write-Log "重新选号后仍不是目标视频号，已停止：$Nick" 'ERROR'
+          $script:SwitchFailed=$true
+          return $false
+        }
         $manualSwitch=$true
         Write-Log "请手动切换视频号：$Nick（请在视频号助手账号列表中选择，等待 90 秒，核对成功后继续）" 'WARN'
         $script:LoginDeadline=[datetime]::UtcNow.AddSeconds(90)
@@ -747,14 +753,27 @@ function Invoke-LoginAttempts([string]$Nick,[switch]$List) {
         $read=Invoke-LoginStep 25 $script:Node @($selector,"$Port",'--list',(Join-Path $Workspace 'wechat-accounts.json'))
         return ($read -eq 0)
       }
-      if ($inBatch) { Write-Log "保留当前登录，正在切换视频号：$Nick" }
+      if ($inBatch -and -not $script:LogoutAttempted) { Write-Log "保留当前登录，正在切换视频号：$Nick" }
       else { Write-Log "正在切换视频号：$Nick" }
       $script:LoginDeadline=[datetime]::UtcNow.AddSeconds(45)
       $choice=Invoke-LoginStep 22 $script:Node @($selector,"$Port",$Nick)
+      if ($choice -eq 5 -and $code -eq 4 -and $inBatch -and -not $script:LogoutAttempted -and -not $attemptedDirect) {
+        Write-Log "当前登录内未找到目标，正在重新核对视频号：$Nick" 'WARN'
+        $attemptedDirect=$true
+        continue
+      }
+      # 批量没有点击就不等待切换。页面异常、同名、角色冲突均不能触发退出或重启。
+      if ($choice -ne 0 -and ($choice -ne 5 -or $inBatch)) {
+        if ($choice -eq 5) { Write-Log "重新选号仍未找到目标，请核对账号名称及权限：$Nick" 'ERROR' }
+        else { Write-Log "视频号选号未完成，已停止：$Nick（code=$choice）" 'ERROR' }
+        $script:SwitchFailed=$true
+        return $false
+      }
+      $attemptedDirect=$true
       $selected=$true
       $verifyUntil=[datetime]::UtcNow
       if ($choice -eq 0) { $verifyUntil=$verifyUntil.AddSeconds(8) }
-      # 换号后只复核身份，不触发快捷登录的刷新、再次授权或重启。
+      # 等身份接口更新，期间不重复点击。
       continue
     } elseif ($code -eq 3 -and -not $requested -and -not $script:UseQrOnly) {
       if ($script:TotalLoginTriggers -ge $script:MaxLoginTriggers) {

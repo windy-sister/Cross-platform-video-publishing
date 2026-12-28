@@ -52,7 +52,7 @@ function Invoke-LoginStep($seconds,$exe,$params) {
     if ($script:logouts -ne 1) { throw 'Selection before verified logout' }
     $script:selections++
     if ($case -in 'auto','quick','picker') { return 0 }
-    return 3
+    return 5
   }
   throw "Unexpected step $params"
 }
@@ -78,4 +78,47 @@ foreach ($reuse in $false,$true) {
     throw "In-session switch failed: reuse=$reuse"
   }
   Write-Host "PASS batch switch without logout, reuse=$reuse"
+}
+
+# Replay batch transitions with no real browser or WeChat calls. Each step must
+# occur in order, including a fresh identity read before and after recovery.
+function Start-Sleep {
+  if ($selected) { Set-Variable -Scope 1 -Name verifyUntil -Value ([datetime]::UtcNow.AddSeconds(-1)) }
+}
+function Invoke-LoginStep($seconds,$exe,$params) {
+  $step = switch -Wildcard ($params[0]) {
+    '*auth-check.mjs' { 'auth' }
+    '*trigger-quick-port.mjs' { 'quick' }
+    '*select-account.mjs' { $params[2] }
+    default { if ($params[-1] -like '*confirm-wechat.ps1') { 'confirm' } else { throw "Unexpected $params" } }
+  }
+  if ($step -eq '--logout-mismatch' -and $params[3] -ne 'target') { throw 'Missing target' }
+  $expected,$result = $script:steps.Dequeue().Split('=')
+  if ($step -ne $expected) { throw "$case expected $expected, got $step" }
+  return [int]$result
+}
+function Test-BatchTransition($case,[bool]$success,[string]$sequence) {
+  $script:steps=[Collections.Queue]::new([string[]]$sequence.Split(' '))
+  $script:TotalLoginTriggers=0
+  $script:messages=@()
+  $verified=Login-AccountWithRetry 'target'
+  if ($verified -ne $success -or $steps.Count) { throw "$case incorrect result, remaining steps: $steps" }
+  Write-Host "PASS $case reuse=$ReusedBrowser keep=$KeepBrowser"
+}
+foreach ($mode in 'fresh','reuse','last') {
+  $script:ReusedBrowser=$mode -eq 'reuse'
+  $KeepBrowser=$mode -eq 'fresh'
+  Test-BatchTransition 'same' $true 'auth=0'
+  Test-BatchTransition 'delayed match' $true 'auth=4 target=5 auth=0'
+  $missing='auth=4 target=5 auth=4 --logout-mismatch'
+  Test-BatchTransition 'recover' $true "$missing=0 auth=3 --panel=1 quick=0 auth=3 --panel=1 confirm=0 auth=3 --panel=0 target=0 auth=0"
+  Test-BatchTransition 'picker' $true "$missing=11 auth=4 target=0 auth=0"
+  Test-BatchTransition 'already matched' $true "$missing=10 auth=0"
+  Test-BatchTransition 'still missing' $false "$missing=0 auth=4 target=5"
+  Test-BatchTransition 'click had no effect' $true 'auth=4 target=0 auth=4 auth=4 --logout-mismatch=0 auth=3 --panel=0 target=0 auth=0'
+  Test-BatchTransition 'wrong after recovery' $false "$missing=0 auth=4 target=0 auth=4 auth=4"
+  Test-BatchTransition 'logout blocked' $false "$missing=3"
+  foreach ($code in 3,4,6,124) {
+    Test-BatchTransition "no logout on selector code $code" $false "auth=4 target=$code"
+  }
 }

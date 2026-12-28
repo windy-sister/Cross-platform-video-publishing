@@ -411,22 +411,25 @@ function taskMessage(run) {
   if (run.status==="failed" && /抖音网页定位保护未就绪|未确认抖音网页定位已禁用/.test(log))
     return "未确认定位已禁用，请关闭该抖音账号的专用 Chrome 窗口后重试";
   if (["publish","wechat-switch"].includes(run.action)) {
-    if (run.status==="failed" && log.includes("未确认视频号助手已退出")) return "退出未确认，请在视频号助手手动退出错号后再试";
+    if (run.status==="failed") {
+      if (/存在同名视频号|同名视频号，已停止/.test(log)) return "有多个同名视频号，已停止切换，请核对账号名称";
+      if (/账号角色与登记不符/.test(log)) return "账号角色不符，请在登录发布页中编辑视频号角色";
+      if (log.includes("未保存的作品")) return "请先处理发布页中未保存的作品，再切换视频号";
+      if (log.includes("只保留一个")) return "请只保留一个视频号助手标签页，再切换账号";
+      if (log.includes("未确认视频号助手已退出")) return "退出未确认，请在视频号助手手动退出错号后再试";
+      if (log.includes("重新选号仍未找到目标")) return "账号列表中找不到「"+run.account+"」，请核对名称和管理权限后再试";
+      if (log.includes("重新选号后仍不是目标视频号")) return "重新登录后仍未切到「"+run.account+"」，已停止发布，请手动切换账号";
+    }
     if (run.status==="running" && log.lastIndexOf("账号不符，正在退出当前视频号") >
         Math.max(log.lastIndexOf("正在切换视频号"),log.lastIndexOf("目标账号身份已确认"))) {
+      if (run.action==="publish" && log.includes("已退出当前视频号")) return "正在重新登录并选择「"+run.account+"」…";
       return log.includes("已退出当前视频号") ? "已退出旧账号，请在微信确认登录并选择「"+run.account+"」" : "登录账号不符，正在退出当前视频号…";
     }
   }
   if (run.action==="wechat-switch") {
     if (run.status==="completed") return "已核对视频号「"+run.account+"」。自动发布前请关闭此视频号窗口。";
     if (run.status==="cancelled") return "已停止换号，请核对当前登录账号";
-    if (run.status==="failed") {
-      if (/存在同名视频号|同名视频号，已停止/.test(log)) return "有多个同名视频号，已停止切换，请核对账号名称";
-      if (/账号角色与登记不符/.test(log)) return "账号角色不符，请在登录发布页中编辑视频号角色";
-      if (log.includes("未保存的作品")) return "请先处理发布页中未保存的作品，再切换视频号";
-      if (log.includes("只保留一个")) return "请只保留一个视频号助手标签页，再切换账号";
-      return "未确认目标账号，请关闭旧的视频号窗口后重试";
-    }
+    if (run.status==="failed") return "未确认目标账号，请关闭旧的视频号窗口后重试";
     if (log.includes("请手动切换视频号")) return "请在视频号助手的账号列表选择「"+run.account+"」，工作台会重新核对";
     if (log.lastIndexOf("已自动点击微信确认登录")>log.lastIndexOf("正在切换视频号")) return "已自动确认微信授权，正在核对视频号…";
     if (log.lastIndexOf("已发起微信快捷登录")>log.lastIndexOf("正在切换视频号")) return "正在自动点击微信确认登录…";
@@ -450,7 +453,7 @@ function taskMessage(run) {
       if (/可编辑 ·|封面3:4 已上传|微信定时发表：/.test(stage)) return "正在核对视频号文案、封面和发表设置…";
     }
     if (run.status==="failed" && /无法安全复用视频号窗口|视频号窗口不是上次批量任务/.test(log)) return "请先核对保留的视频号窗口，处理未保存的作品或多余标签页后重试";
-    if (run.status==="running" && log.includes("已复用批量发布的视频号助手窗口") && !log.includes("目标账号身份已确认") && !log.includes("账号不符")) return "正在复用视频号窗口，核对「"+run.account+"」身份…";
+    if (run.status==="running" && log.includes("已复用批量发布的视频号助手窗口") && !log.includes("目标账号身份已确认") && !log.includes("账号不符") && !log.includes("正在切换视频号")) return "正在复用视频号窗口，核对「"+run.account+"」身份…";
     if (run.status==="failed" && /登录\/选号失败|视频号换号未确认|未找到唯一可选的目标账号/.test(log)) return "未能登录目标视频号，可先切换账号再发布";
     if (run.status==="running" && log.lastIndexOf("正在切换视频号")>log.lastIndexOf("目标账号身份已确认")) {
       return log.lastIndexOf("请手动切换视频号")>log.lastIndexOf("正在切换视频号")
