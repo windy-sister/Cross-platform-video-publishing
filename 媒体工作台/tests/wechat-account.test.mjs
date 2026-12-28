@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
+import {waitChromePort} from './wait-chrome-port.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import fs from 'node:fs';
@@ -20,7 +21,7 @@ test('视频号 · 离线切换、同名拦截、身份复核和未保存作品�
   });
   const page=context.pages()[0];
   const portFile=path.join(dir,'DevToolsActivePort');
-  const port=fs.readFileSync(portFile,'utf8').split(/\r?\n/)[0];
+  const port=await waitChromePort(portFile);
   const current='测试管理员',target='测试运营号';
   const fixture=fs.mkdtempSync(path.join(import.meta.dirname,'switch-'));
   t.after(()=>fs.rmSync(fixture,{recursive:true,force:true,maxRetries:3}));

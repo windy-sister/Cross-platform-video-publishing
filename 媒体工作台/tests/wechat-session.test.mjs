@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
+import {waitChromePort} from './wait-chrome-port.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {copyFileSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
@@ -71,7 +72,7 @@ test('视频号三次独立任务复用同一个离线窗口，防止串号和�
   });
   await page.goto(url);
   await page.evaluate(()=>window.unchanged=true);
-  const port=readFileSync(path.join(profile,'DevToolsActivePort'),'utf8').split(/\r?\n/)[0];
+  const port=await waitChromePort(path.join(profile,'DevToolsActivePort'));
   const run=step=>promisify(execFile)('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',
     Buffer.from(script,'utf16le').toString('base64')],{windowsHide:true,timeout:22000,
     env:{...process.env,TEST_ROOT:root,TEST_NODE:process.execPath,TEST_PORT:port,TEST_PROFILE:profile,TEST_SOURCE:source,TEST_STEP:step}});
@@ -85,6 +86,16 @@ test('视频号三次独立任务复用同一个离线窗口，防止串号和�
   await assert.rejects(run('middle'));
   assert.equal(await page.locator('textarea').inputValue(),'draft');
   await page.locator('textarea').evaluate(el=>el.remove());
+  await page.evaluate(()=>{
+    const root=document.createElement('div');
+    root.className='post-create-wrap';
+    root.innerHTML='<input type="file" accept="video/mp4"><div contenteditable="true"></div>';
+    root.__vue__={$data:{postMedia:{fileSize:'12345'}}};
+    document.body.appendChild(root);
+  });
+  await assert.rejects(run('middle'));
+  assert.equal(await page.locator('.post-create-wrap').evaluate(el=>el.__vue__.$data.postMedia.fileSize),'12345');
+  await page.locator('.post-create-wrap').evaluate(el=>el.remove());
   const extra=await ctx.newPage();
   await assert.rejects(run('middle'));
   await extra.close();

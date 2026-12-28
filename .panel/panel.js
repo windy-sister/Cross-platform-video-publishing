@@ -432,6 +432,18 @@ function taskMessage(run) {
     return "正在切换并核对视频号…";
   }
   if (run.action==="publish") {
+    if (run.status==="failed" && /视频号发表页仍在后台|未显示上传信号/.test(log))
+      return "本条未提交。请查看视频号窗口，若已出现视频预览，请先处理该视频，避免重复上传";
+    if (run.status==="running") {
+      const stage=log.split(/\r?\n/).reverse().find(line=>/视频号发表页在后台|已恢复可见|等待上传启动|正在上传或处理|等待微信确认视频|可编辑 ·|封面3:4 已上传|微信定时发表：|FAIL_REASON/.test(line)) || "";
+      if (stage.includes("视频号发表页在后台")) return "正在恢复视频号窗口，请保持发表页可见";
+      if (/等待上传启动|已恢复可见/.test(stage)) return "等待微信开始上传，请保持视频号窗口可见";
+      if (/正在上传或处理|等待微信确认视频/.test(stage)) {
+        const pct=stage.match(/\d+(?:\.\d+)?%/)?.[0];
+        return "微信正在上传或处理视频"+(pct?" · "+pct:"")+"，请保持视频号窗口可见";
+      }
+      if (/可编辑 ·|封面3:4 已上传|微信定时发表：/.test(stage)) return "正在核对视频号文案、封面和发表设置…";
+    }
     if (run.status==="failed" && /无法安全复用视频号窗口|视频号窗口不是上次批量任务/.test(log)) return "请先核对保留的视频号窗口，处理未保存的作品或多余标签页后重试";
     if (run.status==="running" && log.includes("已复用批量发布的视频号助手窗口") && !log.includes("目标账号身份已确认") && !log.includes("账号不符")) return "正在复用视频号窗口，核对「"+run.account+"」身份…";
     if (run.status==="failed" && /登录\/选号失败|视频号换号未确认|未找到唯一可选的目标账号/.test(log)) return "未能登录目标视频号，可先切换账号再发布";

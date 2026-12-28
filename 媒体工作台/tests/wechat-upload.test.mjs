@@ -37,6 +37,21 @@ test('无信号提前退出，真实进度继续等待，防止短暂就绪误�
   await assert.rejects(waitForUpload(async()=>({...empty,percent:50}),123,()=>{},options),/正在上传或处理超时/);
 });
 
+test('后台等待不计入无信号时限，恢复后核对原视频，超时或丢失进度不重复选片',async()=>{
+  let now=0, restores=0;
+  const options={now:()=>now,sleep:async ms=>{now+=ms;},restore:async()=>{restores++;},noSignalMs:1500};
+  const read=async()=>now<3000 ? {...empty,hidden:true} : now<4200 ? empty : ready;
+  assert.equal(await waitForUpload(read,123,()=>{},options),ready);
+  assert.equal(restores,1);
+  await assert.rejects(waitForUpload(async()=>({...empty,hidden:true}),123,()=>{},options),
+    e=>/仍在后台/.test(e.message) && !e.retrySelection);
+  let first=true;
+  await assert.rejects(waitForUpload(async()=>{
+    if (first) { first=false; return {...empty,percent:3}; }
+    return empty;
+  },123,()=>{},options),e=>/未显示上传信号/.test(e.message) && e.retrySelection===false);
+});
+
 test('断网 Chrome 只选视频，识别控件重建、微信错误、封面和最终提交条件', async t=>{
   const browser=await chromium.launch({channel:'chrome',headless:true});
   t.after(()=>browser.close());
@@ -106,4 +121,57 @@ test('断网 Chrome 只选视频，识别控件重建、微信错误、封面和
   const retryUpload=createVideoUpload(c.send.bind(c),id,file,123,()=>{},m=>logs.push(m));
   await retryUpload.upload({firstNoSignalMs:80,sleep:ms=>new Promise(r=>setTimeout(r,Math.min(ms,20)))});
   assert.ok(logs.some(m=>m.includes('重试选片')));
+
+  // 微信已取走文件但还没返回媒体信息时，只等首次上传，不重新派发 change。
+  await setup('ok');
+  await page.evaluate(()=>{
+    const root=document.querySelector('.post-create-wrap');
+    const input=root.querySelector('.upload input');
+    window.selections=0;
+    input.onchange=()=>{
+      window.selections++;
+      input.value='';
+    };
+  });
+  const consumed=createVideoUpload(c.send.bind(c),id,file,123,()=>{},msg=>logs.push(msg));
+  await consumed.upload({firstNoSignalMs:25,sleep:async ms=>{
+    if (logs.some(m=>m.includes('微信已取走'))) await page.evaluate(()=>{
+      const root=document.querySelector('.post-create-wrap');
+      root.__vue__.$data.postMedia={fileSize:'123'};
+      root.querySelector('.edit-btn').hidden=false;
+    });
+    await new Promise(r=>setTimeout(r,Math.min(ms,10)));
+  }});
+  assert.equal(await page.evaluate(()=>window.selections),1);
+
+  // 模拟复用的窗口被最小化，微信只在恢复可见后才处理文件。
+  await setup('ok');
+  await page.evaluate(()=>{
+    Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>window.front?'visible':'hidden'});
+  });
+  const events=[];
+  const send=async(method,params)=>{
+    if (method==='Browser.getWindowForTarget') return {windowId:1,bounds:{windowState:'minimized'}};
+    if (method==='Browser.setWindowBounds') {
+      assert.equal(params.bounds.windowState,'normal');
+      events.push('restore');
+      return {};
+    }
+    if (method==='Page.bringToFront') {
+      events.push('front');
+      await page.evaluate(()=>window.front=true);
+    }
+    if (method==='DOM.setFileInputFiles') events.push('pick');
+    return c.send(method,params);
+  };
+  await createVideoUpload(send,id,file,123,()=>{},()=>{}).upload();
+  assert.deepEqual(events,['restore','front','pick']);
+  await setup('ok');
+  await page.evaluate(()=>{window.front=false;});
+  const blocked=createVideoUpload(async(method,params)=>{
+    if (method==='Page.bringToFront') return {};
+    return send(method,params);
+  },id,file,123,()=>{},()=>{});
+  await assert.rejects(blocked.upload({sleep:async()=>{}}),/仍在后台/);
+  assert.equal(events.filter(s=>s==='pick').length,1);
 });

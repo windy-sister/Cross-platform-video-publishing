@@ -60,8 +60,16 @@ export function assertNoPendingWork(page) {
 
 async function checkPendingWork(page) {
   for (const frame of page.frames()) {
-    const pending=await frame.locator('input[type=file],textarea,[contenteditable=true]').evaluateAll(nodes=>
-      nodes.some(n=>n.type==='file' ? n.files?.length : (n.value||n.innerText||'').trim()));
+    const pending=await frame.locator('input[type=file],textarea,[contenteditable=true],.post-create-wrap').evaluateAll(nodes=>
+      nodes.some(n=>{
+        if (n.type==='file') return n.files?.length;
+        if (!n.classList.contains('post-create-wrap')) return (n.value||n.innerText||'').trim();
+        // 微信接收文件后会清空 input，即使还没有填正文也属于未保存作品。
+        const media=n.__vue__?.$data?.postMedia;
+        return Number(media?.fileSize)>0 || media?.mediaId || media?.fileId || media?.url || media?.videoUrl ||
+          [...n.querySelectorAll('.vertical-img-wrap .edit-btn,.upload video,[role=progressbar]')].some(el=>el.getClientRects().length) ||
+          [...n.querySelectorAll('input[type=text]')].some(el=>el.value.trim());
+      }));
     if (pending) throw new Error('请先处理发布页中未保存的作品');
   }
 }

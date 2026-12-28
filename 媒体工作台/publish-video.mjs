@@ -155,16 +155,6 @@ const goHome = async () => {
   })()`).catch(() => {});
   await sleep(1500);
 };
-const cdpNavigatePlatform = async () => {
-  c.contexts.clear();
-  await race(c.send('Page.navigate', { url: 'https://channels.weixin.qq.com/platform' }), 15000, 'navigate-platform');
-  await sleep(3000);
-  await waitUntil(async () => {
-    const r = await evalIn(null, 'document.readyState').catch(() => null);
-    return r?.value === 'complete';
-  }, 15000, 400);
-  await sleep(1000);
-};
 await goHome();
 const who2 = await checkAccount();
 T('打开发表页前账号复核: ' + JSON.stringify(who2));
@@ -248,15 +238,14 @@ async function openCreateForm() {
   return formCtx;
 }
 
-let ctx = await openCreateForm();
+const ctx = await openCreateForm();
 
 // 在同一表单里选中文件、核对媒体，最后再核对发表条件。
 const videoSize = fs.statSync(videoPath).size;
-const buildUpload = (formCtx) => createVideoUpload(
+const upload = createVideoUpload(
   (method, params) => race(c.send(method, params), 20000, method),
-  formCtx, videoPath, videoSize, verifyVideo, T,
+  ctx, videoPath, videoSize, verifyVideo, T,
 );
-let upload = buildUpload(ctx);
 async function checkUpload(action) {
   try {
     await action();
@@ -268,18 +257,7 @@ async function checkUpload(action) {
     fail(error.message + '。未提交作品');
   }
 }
-await checkUpload(async () => {
-  try {
-    await upload.upload();
-  } catch (err) {
-    if (!/未显示上传信号/.test(err.message)) throw err;
-    T('视频上传控件无响应，硬刷新首页并重新打开发表页重试一次…');
-    await cdpNavigatePlatform();
-    ctx = await openCreateForm();
-    upload = buildUpload(ctx);
-    await upload.upload();
-  }
-});
+await checkUpload(() => upload.upload());
 
 // 仅填写正文：先清空编辑器 → 按行写入（行间回车）→ 读回核对；核对不过改用单行写入，再不过就停止，不发错文案
 const editorText = async () => stripInvisible((await evalIn(ctx, `(() => { const el = document.querySelector('.input-editor'); return el ? (el.innerText || el.textContent || '') : null; })()`)).value);
