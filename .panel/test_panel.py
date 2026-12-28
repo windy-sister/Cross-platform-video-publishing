@@ -117,7 +117,7 @@ class ExampleAccountTests(unittest.TestCase):
 
 
 class ScheduleIntelTests(ExampleAccountTests):
-    def test_skips_weekends_and_detects_6h_conflict(self):
+    def test_includes_weekends_and_detects_per_account_conflicts(self):
         # 2026-12-11 is Friday 15:00 Beijing time
         friday_now = datetime(2026, 12, 11, 15, 0, tzinfo=server.BEIJING)
         entries = [
@@ -140,21 +140,22 @@ class ScheduleIntelTests(ExampleAccountTests):
                 ],
             },
         ]
-        intel = server.compute_schedule_intel(entries, ["09:00", "14:00", "20:00"], friday_now)
+        intel = server.compute_schedule_intel(entries, [], friday_now, ["甲号", "乙号"])
         self.assertFalse(intel["isWeekend"])
-        self.assertEqual(intel["dailyQuota"], 1)
+        self.assertEqual(intel["dailyQuota"], 12)
+        self.assertEqual(intel["perAccountLimit"], 3)
         self.assertEqual(intel["todayUsed"], 1)
-        self.assertEqual(intel["remainingQuota"], 0)
+        self.assertEqual(intel["remainingQuota"], 11)
 
         values = [s["value"] for s in intel["suggestedSlots"]]
-        # First slot is Friday 20:00 (within 6h of 18:00 -> conflict on @demoA!)
-        self.assertEqual(values[0], "2026-12-11 20:00")
+        self.assertEqual(values[0], "2026-12-11 21:00")
         self.assertIn("抖音 @demoA", intel["suggestedSlots"][0]["conflicts"])
-        # Next slots must skip Saturday 12-12 and Sunday 12-13, landing on Monday 12-14
-        self.assertEqual(values[1], "2026-12-14 09:00")
-        for v in values:
-            dt = datetime.fromisoformat(v)
-            self.assertLess(dt.weekday(), 5, f"Weekend slot suggested: {v}")
+        self.assertEqual(values[1], "2026-12-12 08:00")
+        self.assertEqual(values[4], "2026-12-13 08:00")
+        entries[1]["accounts"][2]["status"] = "甲号 已排期 · 2026-12-12 08:00"
+        saturday = server.compute_schedule_intel(entries, [], friday_now.replace(day=12, hour=5), ["甲号", "乙号"])
+        self.assertEqual(saturday["usedByAccount"]["视频号 · 甲号"], 1)
+        self.assertEqual(saturday["suggestedSlots"][0]["conflicts"], ["视频号 · 甲号"])
 
 
 class LedgerAndGuardTests(ExampleAccountTests):
@@ -552,6 +553,7 @@ class LedgerAndGuardTests(ExampleAccountTests):
         self.assertTrue(res["ready"])
         self.assertEqual(res["entryId"], "待发布/新车_上传测试")
         self.assertEqual(res["warnings"], [])
+        self.assertEqual(res["entry"]["scope"], "抖音「@demoA」")
         uploaded_dir = self.tmp / "待发布" / "新车_上传测试"
         self.assertEqual((uploaded_dir / "新车成片.mp4").read_bytes(), video_bytes)
         self.assertTrue((uploaded_dir / "封面_3比4.png").is_file())

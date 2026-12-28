@@ -697,8 +697,9 @@ function Invoke-LoginAttempts([string]$Nick,[switch]$List) {
   while ([datetime]::UtcNow -lt $script:LoginDeadline) {
     $code=Invoke-LoginStep 6 $script:Node $auth
     if ($code -eq 0 -and -not $List) { Write-Log "目标账号身份已确认：$Nick"; return $true }
-    # 只对已核实的错号退出一次。重新授权后若仍默认进入管理员号，再打开运营者列表。
-    if ($code -eq 4 -and -not $List -and -not $script:LogoutAttempted -and
+    # 批量任务只在当前登录内打开运营者列表，不能退出账号或重启浏览器。
+    $inBatch = $script:ReusedBrowser -or ($KeepBrowser -and $SwitchInSession -and $AllPublish -and $SkipCollect)
+    if ($code -eq 4 -and -not $inBatch -and -not $List -and -not $script:LogoutAttempted -and
         (-not $selected -or [datetime]::UtcNow -ge $verifyUntil)) {
       $script:LogoutAttempted=$true
       Write-Log "账号不符，正在退出当前视频号，目标：$Nick"
@@ -745,7 +746,8 @@ function Invoke-LoginAttempts([string]$Nick,[switch]$List) {
         $read=Invoke-LoginStep 25 $script:Node @($selector,"$Port",'--list',(Join-Path $Workspace 'wechat-accounts.json'))
         return ($read -eq 0)
       }
-      Write-Log "正在切换视频号：$Nick"
+      if ($inBatch) { Write-Log "保留当前登录，正在切换视频号：$Nick" }
+      else { Write-Log "正在切换视频号：$Nick" }
       $script:LoginDeadline=[datetime]::UtcNow.AddSeconds(45)
       $choice=Invoke-LoginStep 22 $script:Node @($selector,"$Port",$Nick)
       $selected=$true
@@ -895,7 +897,7 @@ if (-not $CollectOnly) {
   elseif ($AllPublish) { $strategyText = '全部直接发表（不使用定时）' }
   Write-Log ("发布策略：{0}（文案里写了「定时：」的视频按指定时间定时）" -f $strategyText)
 }
-if ($SwitchInSession) { Write-Log '换号方式：账号不符时退出视频号助手，重新登录并按角色选取' }
+if ($SwitchInSession) { Write-Log '逐条核对发布身份，批量任务优先在当前登录中切换运营者' }
 Write-Log "日志文件：$($script:LogFile)"
 
 try {

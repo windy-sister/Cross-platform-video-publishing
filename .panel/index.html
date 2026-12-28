@@ -7,8 +7,8 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1">
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
   <link rel="apple-touch-icon" href="/icon.png?v=1">
-  <link rel="stylesheet" href="/panel.css?v=24">
-  <script src="/panel.js?v=38" defer></script>
+  <link rel="stylesheet" href="/panel.css?v=25">
+  <script src="/panel.js?v=39" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -42,6 +42,24 @@
     <div id="login-notice" role="status" hidden></div>
     <div id="wb-banner" role="status" hidden></div>
     <div id="batch-result" role="status" hidden></div>
+    <section id="auto-plan" class="auto-plan" aria-label="全平台自动排期" hidden>
+      <div class="auto-head">
+        <div class="auto-copy">
+          <strong id="auto-total"></strong>
+          <p id="auto-summary"></p>
+        </div>
+        <button id="auto-toggle" class="text-button" type="button" aria-controls="auto-details" aria-expanded="false">查看安排</button>
+        <button id="auto-start" class="button primary" type="button" disabled>一键全平台排期发布</button>
+      </div>
+      <div id="auto-details" hidden>
+        <div class="auto-settings">
+          <span>北京时间 · 每号每天最多 3 条，含周末</span>
+          <div id="auto-times"></div>
+        </div>
+        <div id="auto-rows"></div>
+        <p>仅发布到已分配账号，包含标注「仅入池」的作品。抖音勾选 AI 声明，视频号勾选原创声明。请保持工作台打开。</p>
+      </div>
+    </section>
     <section class="queue" id="queue" aria-label="作品管理">
       <div class="queue-heading">
         <h2>作品看板<span id="work-count"></span></h2>
@@ -49,7 +67,7 @@
         <select id="douyin-filter" aria-label="筛选抖音账号" hidden></select>
         <div class="filters">
           <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="搜索作品或账号" aria-label="搜索作品或账号"></label>
-          <button id="batch-start" class="button primary" type="button" hidden>批量发布</button>
+          <button id="batch-start" class="button" type="button" hidden>批量发布</button>
           <button id="archive-start" class="button" type="button" hidden>批量归档</button>
         </div>
       </div>
@@ -159,7 +177,7 @@
         <div class="upload-two-col">
           <label class="field">
             <span>指定微信视频号（选填）</span>
-            <input type="text" id="up-wechat" list="up-wechat-datalist" placeholder="留空表示不限定视频号">
+            <input type="text" id="up-wechat" list="up-wechat-datalist" placeholder="未指定账号时跳过视频号自动排期">
             <datalist id="up-wechat-datalist"></datalist>
           </label>
           <label class="field">

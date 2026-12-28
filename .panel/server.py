@@ -508,55 +508,48 @@ def collect_entry(root, state, name, directory, files, row):
     }
 
 
-def compute_schedule_intel(entries, slots, now):
-    """Calculate daily quota and workday-aware schedule suggestions (Mon-Fri, 6h Douyin spacing)."""
-    slots = slots or ["09:00", "14:00", "20:00"]
+def compute_schedule_intel(entries, slots, now, wechat_accounts=()):
+    """与工作台的自动排期一致，按北京时间对每个账号独立计数。"""
+    slots = slots or DEFAULT_SLOTS
     today_str = now.strftime("%Y-%m-%d")
     is_weekend = now.weekday() >= 5
 
     ready_pending = sum(
         1 for e in entries
-        if e["state"] == "待发布" and e["ready"]
-        and all(
-            any(k in a["status"] for k in ("未提交", "不发布", "未登记"))
-            for a in e["accounts"]
-        )
+        if e["state"] != "已经发布" and e["ready"]
+        and any("未提交" in a["status"] and "不发布" not in a["status"] for a in e["accounts"])
     )
-    if is_weekend or ready_pending == 0:
-        daily_quota = 0
-    elif ready_pending >= 7:
-        daily_quota = 3
-    else:
-        daily_quota = 1
-
-    today_used = 0
     douyin_times = {acct["label"]: [] for acct in DOUYIN_ACCOUNTS.values()}
+    times = {**douyin_times, **{"视频号 · " + name: [] for name in wechat_accounts}}
+    unknown = []
     for entry in entries:
-        used_today = False
         for acct in entry["accounts"]:
             st = acct["status"]
             m = DATE.search(st)
-            if not m:
+            if not m or "不发布" in st or not re.search("已排期|已发布|已发表|发布中|审核中|已提交|待核验|上传中", st):
                 continue
-            dt_str = m.group()
-            if any(k in st for k in ("已排期", "已发布", "已发表", "发布中", "审核中", "已提交")):
-                if dt_str.startswith(today_str):
-                    used_today = True
-                if acct["name"] in douyin_times:
-                    try:
-                        douyin_times[acct["name"]].append(datetime.fromisoformat(dt_str).replace(tzinfo=BEIJING))
-                    except ValueError:
-                        pass
-        if used_today:
-            today_used += 1
-
-    # Generate next 6 workday slots
+            try:
+                booked = datetime.fromisoformat(m.group()).replace(tzinfo=BEIJING)
+            except ValueError:
+                continue
+            label = acct["name"]
+            if label == "微信视频号":
+                who = re.match(r"^(.+?)\s+(?:已排期|已发布|已发表|发布中|审核中|已提交|待核验|上传中)", st)
+                name = who.group(1) if who else entry.get("suggestedWechat")
+                if not name:
+                    unknown.append(booked)
+                    continue
+                label = "视频号 · " + name
+            if label in times:
+                times[label].append(booked)
+    for label in times:
+        if label not in douyin_times:
+            times[label].extend(unknown)
+    usage = {label: sum(t.date().isoformat() == today_str for t in values) for label, values in times.items()}
     wd_names = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
     suggested = []
     for day_offset in range(0, 10):
         day = (now + timedelta(days=day_offset)).date()
-        if day.weekday() >= 5:
-            continue
         day_str = day.strftime("%Y-%m-%d")
         for hm in slots:
             dt = datetime.fromisoformat(f"{day_str} {hm}").replace(tzinfo=BEIJING)
@@ -564,8 +557,9 @@ def compute_schedule_intel(entries, slots, now):
             if diff_min < 10:
                 continue
             conflicts = []
-            for label, times in douyin_times.items():
-                if any(abs((dt - t).total_seconds()) <= 6 * 3600 for t in times):
+            for label, booked_times in times.items():
+                if (sum(t.date() == day for t in booked_times) >= 3 or dt in booked_times or
+                        (label in douyin_times and any(abs((dt - t).total_seconds()) <= 6 * 3600 for t in booked_times))):
                     conflicts.append(label)
             if day_offset == 0:
                 prefix = "今天"
@@ -588,19 +582,24 @@ def compute_schedule_intel(entries, slots, now):
     return {
         "isWeekend": is_weekend,
         "readyPending": ready_pending,
-        "dailyQuota": daily_quota,
-        "todayUsed": today_used,
-        "remainingQuota": max(0, daily_quota - today_used),
+        "perAccountLimit": 3,
+        "usedByAccount": usage,
+        "dailyQuota": 3 * len(usage),
+        "todayUsed": sum(usage.values()),
+        "remainingQuota": sum(max(0, 3 - n) for n in usage.values()),
         "suggestedSlots": suggested,
     }
+
+
+DEFAULT_SLOTS = ("08:00", "14:30", "21:00")
 
 
 def get_snapshot(root):
     issues = []
     try:
-        rows, slots = read_ledger(root)
+        rows, _ = read_ledger(root)
     except (OSError, UnicodeError):
-        rows, slots = {}, []
+        rows = {}
         issues.append("发布管理.md 暂时无法读取，账号状态可能缺失。")
     entries = []
     discovered = set()
@@ -639,7 +638,9 @@ def get_snapshot(root):
                 if at >= now:
                     upcoming.append({"id": entry["id"], "title": entry["title"], "account": account["name"], "at": at.isoformat()})
     upcoming.sort(key=lambda event: event["at"])
-    intel = compute_schedule_intel(entries, slots, now)
+    # 历史台账里的工作日推荐时间不再覆盖三档排期。
+    slots = list(DEFAULT_SLOTS)
+    intel = compute_schedule_intel(entries, slots, now, load_wechat_accounts(workbench_dir(root)))
     return {
         "now": now.isoformat(),
         "states": STATES,
@@ -1063,6 +1064,20 @@ def create_entry_from_upload(root, fields, files, staging_dir):
     if "cover43" in files:
         import_cover(target_stage, "43", files["cover43"]["path"].read_bytes())
 
+    # 记录明确勾选的抖音号，避免“全部已选”和旧台账“默认全未提交”无法区分。
+    dy_raw = (fields.get("douyinAccounts") or "").strip()
+    selected_dy = set()
+    if dy_raw:
+        try:
+            parsed_dy = json.loads(dy_raw)
+            selected_dy = set(parsed_dy) if isinstance(parsed_dy, list) else {dy_raw}
+        except ValueError:
+            selected_dy = {x.strip() for x in dy_raw.split(",") if x.strip()}
+        if not scope_text and not (parsed or {}).get("scope"):
+            scope_text = "、".join(
+                "抖音「" + info["label"].removeprefix("抖音 ") + "」"
+                for key, info in DOUYIN_ACCOUNTS.items() if key in selected_dy or info["label"] in selected_dy
+            )
     if copy_text:
         (target_stage / f"发布文案{copy_ext}").write_text(copy_text, encoding="utf-8")
     if scope_text:
@@ -1079,13 +1094,7 @@ def create_entry_from_upload(root, fields, files, staging_dir):
 
     # Build initial ledger statuses
     updates = {}
-    dy_raw = (fields.get("douyinAccounts") or "").strip()
     if dy_raw:
-        try:
-            parsed_dy = json.loads(dy_raw)
-            selected_dy = set(parsed_dy) if isinstance(parsed_dy, list) else {dy_raw}
-        except ValueError:
-            selected_dy = {x.strip() for x in dy_raw.split(",") if x.strip()}
         for key, info in DOUYIN_ACCOUNTS.items():
             label = info["label"]
             updates[label] = "未提交" if (key in selected_dy or label in selected_dy) else "不发布"

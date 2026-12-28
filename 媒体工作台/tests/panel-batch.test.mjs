@@ -13,7 +13,7 @@ const entry=i=>({
   parsedCopy:{body:'正文',warnings:[]},accounts:[...targets.map(x=>x.label),wx].map(name=>({name,status:'未提交'}))
 });
 
-async function setup(t,entries,fail=0,holdFirst=false) {
+async function setup(t,entries,fail=0,holdFirst=false,auto=false) {
   const browser=await chromium.launch({channel:'chrome',headless:true,args:['--host-resolver-rules=MAP * ~NOTFOUND']});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:375,height:760}});
@@ -50,6 +50,10 @@ async function setup(t,entries,fail=0,holdFirst=false) {
     return route.fulfill({status:404});
   });
   await page.goto('http://127.0.0.1:38180/');
+  if (auto) {
+    await page.locator('#auto-start').waitFor();
+    return {page,calls,pool,release:()=>{hold=false;}};
+  }
   await page.click('#batch-start');
   await page.locator('#batch-filter').waitFor();
   return {page,calls,pool,release:()=>{hold=false;}};
@@ -61,6 +65,121 @@ async function preview(page,filter) {
   await page.locator('#batch-dialog[open]').waitFor();
   return page.locator('#batch-plan time').allTextContents();
 }
+
+test('一键全平台 · 按分配账号连续执行，回执移动目录后继续另一端',async t=>{
+  const entries=[0,1,2,3].map(entry);
+  entries[0].scope='仅限微信视频号「运营甲」和抖音 @A。抖音 B 不发布。';
+  entries[0].suggestedWechat='运营甲';
+  entries[0].accounts[1].status='不发布';
+  entries[1].scope='视频号「运营乙」、抖音「B」。';
+  entries[1].suggestedWechat='运营乙';
+  entries[2].accounts[1].status='不发布';
+  entries[2].accounts[2].status='运营甲 未提交';
+  entries[3].accounts[0].status='不发布';
+  entries[3].suggestedWechat='运营乙';
+  const {page,calls}=await setup(t,entries,0,false,true);
+  await page.click('#auto-toggle');
+  assert.equal(await page.locator('#auto-rows .auto-row').count(),8);
+  assert.equal(calls.length,0);
+  for (const width of [320,1150]) {
+    await page.setViewportSize({width,height:760});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  }
+  await page.click('#auto-start');
+  await page.locator('#batch-result').filter({hasText:'已确认排期 8 / 8'}).waitFor({timeout:9500});
+  const accounts=calls.map(c=>c.accountKey||c.account);
+  assert.deepEqual(accounts,['a','a','运营甲','运营甲','b','b','运营乙','运营乙']);
+  for (const e of entries) {
+    const pair=calls.filter(c=>c.videoFile===e.videos[0].name);
+    assert.deepEqual(pair.map(c=>c.entryId),['待发布/'+e.name,'发布中/'+e.name]);
+    assert.equal(pair.filter(c=>c.accountKey).length,1);
+  }
+  assert.deepEqual(calls.filter(c=>c.account).map(c=>c.keepWechatOpen),[true,true,true,false]);
+  assert.ok(await page.isDisabled('#auto-start'));
+});
+
+test('全池排期排除归档、缺素材、待核验和已排平台，长队列自动顺延',async t=>{
+  const entries=[0,1,2,3,4,5].map(entry);
+  entries[0].state='已经发布';
+  entries[1].ready=false;
+  entries[2].accounts[0].status='已提交待核验 · 2026-12-19 08:00';
+  entries[2].accounts[2].status='不发布';
+  entries[3].accounts[0].status='已排期 · 2026-12-19 14:30';
+  entries[3].state='发布中';
+  entries[3].id='发布中/作品3';
+  entries[3].suggestedWechat='运营甲';
+  entries[4].accounts[1].status='不发布';
+  entries[4].accounts[2].status='不发布';
+  entries[5].parsedCopy.warnings=['标题不合规'];
+  const {page,calls,pool,release}=await setup(t,entries,0,true,true);
+  const posted=page.waitForResponse(r=>r.url().endsWith('/api/workbench/publish'));
+  await page.click('#auto-start');
+  await posted;
+  pool.now=stamp+'T19:00:00+08:00';
+  release();
+  await page.locator('#batch-result').filter({hasText:'已确认排期 2 / 2'}).waitFor({timeout:8000});
+  assert.deepEqual(calls.map(c=>[c.videoFile,c.schedule]),[['成片3.mp4','2026-12-19 08:00'],['成片4.mp4','2026-12-20 08:00']]);
+});
+
+test('一键发布 · 中途回执异常即停止，不继续下一账号',async t=>{
+  const {page,calls}=await setup(t,[{...entry(0),suggestedWechat:'运营甲'},{...entry(1),suggestedWechat:'运营乙'}],1,false,true);
+  await page.click('#auto-start');
+  await page.locator('#batch-result').filter({hasText:'后续已停止'}).waitFor();
+  assert.equal(calls.length,1);
+});
+
+test('仅入池作品点击即按指定范围排期，未分配、暂停和指定账号不在线时不另选账号',async t=>{
+  const entries=[0,1,2,3].map(entry);
+  entries[0].scope='仅入池，未排期。视频号「运营乙」、抖音「B」。发布另等授权。';
+  entries[0].suggestedWechat='运营乙';
+  entries[1].note='暂停发布';
+  entries[1].suggestedWechat='运营甲';
+  entries[3].suggestedWechat='未接入的账号';
+  entries[3].scope='仅限视频号「未接入的账号」、抖音「其他号」。';
+  const {page,calls}=await setup(t,entries,0,false,true);
+  assert.equal(await page.isDisabled('#auto-start'),false);
+  await page.click('#auto-toggle');
+  assert.equal(calls.length,0);
+  assert.equal(await page.locator('.auto-row[data-skip=false]').count(),2);
+  assert.match(await page.locator('#auto-rows').innerText(),/未分配/);
+  await page.click('#auto-start');
+  await page.locator('#batch-result').filter({hasText:'已确认排期 2 / 2'}).waitFor();
+  assert.deepEqual(calls.map(c=>c.accountKey||c.account),['b','运营乙']);
+});
+
+test('旧台账中排除一个抖音号仍剩多个候选、或指定多个视频号时不猜选账号',async t=>{
+  const item=entry(0);
+  item.accounts.push({name:'抖音 C',status:'不发布'});
+  item.suggestedWechat='运营甲';
+  item.scope='视频号「运营甲」、视频号「运营乙」';
+  const {page,calls}=await setup(t,[item],0,false,true);
+  await page.click('#auto-toggle');
+  assert.ok(await page.isDisabled('#auto-start'));
+  assert.equal(await page.locator('.auto-row[data-skip=true]').count(),2);
+  assert.equal(calls.length,0);
+});
+
+test('同一作品明确分配两个抖音号时分别排期，视频号未分配则不提交',async t=>{
+  const entries=[{...entry(0),scope:'抖音「@A」、抖音「B」'}];
+  const {page,calls}=await setup(t,entries,0,false,true);
+  await page.click('#auto-start');
+  await page.locator('#batch-result').filter({hasText:'已确认排期 2 / 2'}).waitFor();
+  assert.deepEqual(calls.map(c=>c.accountKey),['a','b']);
+  assert.equal(calls[1].entryId,'发布中/作品0');
+});
+
+test('跨平台发布以初始素材为准，回执后文案被改不再发第二端',async t=>{
+  const entries=[entry(0)];
+  entries[0].scope='抖音「@A」、视频号「运营甲」';
+  const {page,calls,release}=await setup(t,entries,0,true,true);
+  const posted=page.waitForResponse(r=>r.url().endsWith('/api/douyin/publish'));
+  await page.click('#auto-start');
+  await posted;
+  entries[0].parsedCopy.body='更换了正文';
+  release();
+  await page.locator('#batch-result').filter({hasText:'后续已停止'}).waitFor({timeout:6000});
+  assert.equal(calls.length,1);
+});
 
 test('按抖音账号筛选 · 两号进度不同，单条、批量和归档均使用当前筛选',async t=>{
   const entries=[0,1,2,3].map(entry);

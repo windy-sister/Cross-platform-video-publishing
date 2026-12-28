@@ -21,6 +21,7 @@ function Start-Sleep {
 function Invoke-LoginStep($seconds,$exe,$params) {
   if ($params[0] -like '*auth-check.mjs') {
     $script:reads++
+    if ($case -eq 'batch' -and $reads -gt 1) { return 0 }
     if ($case -eq 'quick' -and $reads -gt 1) {
       if ($reads -le 4) { return 3 }
       return 0
@@ -47,6 +48,7 @@ function Invoke-LoginStep($seconds,$exe,$params) {
   }
   if ($case -eq 'quick' -and $params[-1] -like '*confirm-wechat.ps1' -and $reads -eq 3) { return 0 }
   if ($params[0] -like '*select-account.mjs' -and $params[2] -eq 'target') {
+    if ($case -eq 'batch') { $script:selections++; return 0 }
     if ($script:logouts -ne 1) { throw 'Selection before verified logout' }
     $script:selections++
     if ($case -in 'auto','quick','picker') { return 0 }
@@ -65,4 +67,15 @@ foreach ($case in 'correct','auto','quick','picker','manual','timeout','logout-f
   if ($case -eq 'manual' -and $reads -ne 4) { throw 'Missing final identity check' }
   if ($case -eq 'quick' -and ($reads -ne 5 -or $script:TotalLoginTriggers -ne 1)) { throw 'Quick login not verified' }
   Write-Host "PASS $case"
+}
+foreach ($reuse in $false,$true) {
+  $case='batch'
+  $script:ReusedBrowser=$reuse
+  $KeepBrowser=-not $reuse
+  $SwitchInSession=$AllPublish=$SkipCollect=$true
+  $script:reads=$script:selections=$script:logouts=0
+  if (-not (Login-AccountWithRetry 'target') -or $reads -ne 2 -or $selections -ne 1 -or $logouts) {
+    throw "In-session switch failed: reuse=$reuse"
+  }
+  Write-Host "PASS batch switch without logout, reuse=$reuse"
 }

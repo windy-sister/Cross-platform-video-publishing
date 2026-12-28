@@ -397,6 +397,7 @@ function renderQueue() {
   byId("archive-start").hidden = archiveMode || batchRunning || !eligible.size || !snapshot.requiredCovers;
   byId("batch-start").hidden = archiveMode || batchRunning || !visibleEntries.some(e=>canArchive(e) && !isComplete(e));
   byId("batch-start").disabled = sending || workbench?.activeRun?.status==="running";
+  renderAutoPlan();
   byId("archive-bar").hidden = !archiveMode;
   byId("work-count").textContent = visibleEntries.length + " 条";
   byId("works").replaceChildren(...(visibleEntries.length ? visibleEntries.map(workCard) : [
@@ -481,6 +482,7 @@ function renderWorkbenchBanner() {
   const relevant = run && ["publish","douyin-publish","douyin-login","wechat-switch"].includes(run.action);
   const running = run?.status === "running";
   byId("batch-start").disabled = sending || running || batchRunning;
+  renderAutoPlan();
   banner.hidden = !relevant || hiddenRun === run.id;
   const feedback = byId("publish-result");
   if (feedback && relevant && feedback.dataset.ignoreRun !== run.id && ((run.entryId === activeDetailEntryId &&
@@ -830,9 +832,9 @@ function buildPublishSection(entry, section = node("section","publish-panel")) {
     if (!target.dy && mode.options.length===2) mode.append(new Option("存为草稿","draft"));
     timeField.hidden = mode.value !== "schedule";
     if (!timeField.hidden && !time.dataset.touched) {
-      const slot = snapshot.quota?.suggestedSlots?.find(s => target.dy
-        ? s.douyinEligible && !s.conflicts?.includes(target.label) : s.wechatEligible);
-      time.value = slot?.value.replace(" ","T") || "";
+      const slot=nextAutoSlot({...target,id:"wx/"+target.name,field:target.label},
+        batchCalendar(snapshot.entries),Date.parse(snapshot.now));
+      time.value=slot.replace(" ","T");
     }
     submit.textContent = mode.value === "draft" ? "保存草稿" : mode.value==="schedule" ? "定时发布" : "立即发布";
   }
@@ -1080,6 +1082,7 @@ async function refresh() {
     }
     loginButton.hidden=false;
     snapshot = data;
+    renderAutoPlan();
     const next = JSON.stringify([snapshot.entries,snapshot.counts]);
     if (next !== version) {
       syncDouyinFilter();
@@ -1100,7 +1103,7 @@ async function refresh() {
 
 // 单账号或混合批量，默认每个账号独立占用三个档期，也支持修改默认档期与每条具体时间。
 const DEFAULT_BATCH_TIMES=["08:00","14:30","21:00"];
-const BATCH_TIME_RE=/^\d{2}:\d{2}$/;
+const BATCH_TIME_RE=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const BATCH_STAMP_RE=/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
 const BATCH_TIMES_KEY="workbench.batchTimes";
 function loadBatchTimes() {
@@ -1174,10 +1177,10 @@ function batchCalendar(entries) {
     accounts.get(account).push(batchMillis(stamp));
   }
   for (const entry of entries) for (const a of entry.accounts) {
-    if (!/已排期|已发布|已发表|已提交|发布中|待核验|审核中/.test(a.status) || a.status.includes("不发布")) continue;
+    if (!/已排期|已发布|已发表|已提交|发布中|待核验|审核中|上传中/.test(a.status) || a.status.includes("不发布")) continue;
     const stamp=a.status.match(/\d{4}-\d\d-\d\d \d\d:\d\d/)?.[0];
     if (!stamp) continue;
-    const account=a.name==="微信视频号" ? "wx/"+(a.status.match(/^(.*?)\s+(?:已排期|已发布|已发表|已提交|发布中|待核验|审核中)/)?.[1] || entry.suggestedWechat || "") : a.name;
+    const account=a.name==="微信视频号" ? "wx/"+(a.status.match(/^(.*?)\s+(?:已排期|已发布|已发表|已提交|发布中|待核验|审核中|上传中)/)?.[1] || entry.suggestedWechat || "") : a.name;
     add(batchName(entry),account,stamp);
   }
   function hasExact(target,stamp) {
@@ -1204,6 +1207,20 @@ function batchCalendar(entries) {
     return !target.dy || !(accounts.get(account)||[]).some(ms=>Math.abs(ms-batchMillis(stamp))<=6*3600000);
   }
   return {add,available,hasExact,softWarnings};
+}
+
+function nextAutoSlot(target,calendar,now) {
+  if (!Number.isFinite(now)) return "";
+  const earliest=now+(target.dy?135:20)*60000;
+  const last=now+14*batchDay;
+  const slots=activeBatchTimes();
+  for (let day=batchMillis(batchClock(earliest).slice(0,10)+" 00:00"); day<=last; day+=batchDay) {
+    for (const hm of slots) {
+      const stamp=batchClock(day).slice(0,10)+" "+hm;
+      if (batchMillis(stamp)>=earliest && batchMillis(stamp)<=last && calendar.available(target,stamp)) return stamp;
+    }
+  }
+  return "";
 }
 
 function validateCustomSchedule(target,stamp,now,calendar) {
@@ -1261,6 +1278,137 @@ function planBatch(rows,pool,date) {
   }
 }
 
+// 旧台账可能给所有账号都预填了“未提交”。没有明确分配时不能据此广播。
+function assignedTargets(entry,wb) {
+  const scopes=[...new Set([entry.scope,entry.parsedCopy?.scope].filter(Boolean))];
+  const dyRecords=entry.accounts.filter(a=>a.name.startsWith("抖音"));
+  const wxStatus=entry.accounts.find(a=>a.name==="微信视频号")?.status || "";
+  const registered=wxStatus.match(/^(.+?)\s+未提交/)?.[1];
+  const namesIn=(text,platform)=>{
+    const pattern=platform==="抖音" ? /抖音\s*(?:[「『“"《]([^」』”"》]+)[」』”"》]|(@?[\w.\-\u4e00-\u9fff]+?)(?=$|[、，,。；;\s和与]))/g :
+      /视频号\s*(?:[「『“"《]([^」』”"》]+)[」』”"》]|(@?[\w.\-\u4e00-\u9fff]+?)(?=$|[、，,。；;\s和与]))/g;
+    return [...text.matchAll(pattern)].map(m=>(m[1]||m[2]).trim().replace(/^@/,""));
+  };
+  return batchTargets(entry,"all",wb).filter(t=>{
+    const platform=t.dy?"抖音":"视频号";
+    const name=t.dy?t.label.replace(/^抖音\s*@?/,""):t.name;
+    let assigned=t.dy ? dyRecords.length>1 && dyRecords.every(a=>a.name===t.field || a.status.includes("不发布")) :
+      Boolean(entry.suggestedWechat || registered);
+    if (!t.dy && registered && registered!==name) return false;
+    for (const scope of scopes) {
+      const rules=scope.split(/[，,。；;\n]/).map(s=>s.trim());
+      const deny=s=>/不发布|禁止发布|不发到/.test(s);
+      const positive=rules.filter(s=>!deny(s)).join(" ");
+      if (rules.some(s=>deny(s) && (s.includes(name) || s.replace(/\s/g,"").includes(platform+"不发布")))) return false;
+      if (/仅限|仅发布至|仅发到|只发到|只发布/.test(positive) && !positive.includes(platform)) return false;
+      const names=namesIn(positive,platform);
+      if (!t.dy && new Set(names).size>1) return false;
+      if (names.length && !names.includes(name)) return false;
+      if (names.includes(name)) assigned=true;
+    }
+    return assigned;
+  });
+}
+
+function makeAutoPlan(pool,wb) {
+  const now=Date.parse(pool.now),calendar=batchCalendar(pool.entries);
+  const rows=[],skipped=[],seen=new Set();
+  for (const entry of pool.entries) {
+    if (!canArchive(entry)) continue;
+    const pending=entry.accounts.filter(a=>/未提交/.test(a.status) && !a.status.includes("不发布"));
+    if (!pending.length) continue;
+    const scope=[entry.scope,entry.parsedCopy?.scope,entry.note].join(" ");
+    const reason=/暂不发布|暂停发布|禁止发布/.test(scope) ? "暂停发布" :
+      !entry.ready || !entry.cover34?.sha256 || entry.videos?.length!==1 ? "请核对素材" :
+      !entry.parsedCopy?.body || entry.parsedCopy.warnings?.length ? "请核对文案" : "";
+    if (reason) { skipped.push({entry,reason}); continue; }
+    const assigned=assignedTargets(entry,wb);
+    for (const dy of [true,false]) {
+      if (!pending.some(a=>dy ? a.name.startsWith("抖音") : a.name==="微信视频号")) continue;
+      const options=assigned.filter(t=>t.dy===dy);
+      const label=dy?"抖音":"视频号";
+      // 视频号只对应一列回执，不允许猜选运营者或覆盖另一账号的回执。
+      if (!options.length || (!dy && options.length!==1)) {
+        skipped.push({entry,label,reason:"未分配或账号不可用"});
+        continue;
+      }
+      for (const target of options) {
+        const key=JSON.stringify([batchName(entry),target.id]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const schedule=nextAutoSlot(target,calendar,now);
+        if (!schedule) { skipped.push({entry,label:target.label,reason:"14 天内无空档"}); continue; }
+        calendar.add(batchName(entry),target.dy?target.field:target.id,schedule);
+        rows.push({entry,target,schedule,auto:true});
+      }
+    }
+  }
+  // 先按最近档期排序，再将同一账号的上传合并，减少切换次数。
+  rows.sort((a,b)=>a.schedule.localeCompare(b.schedule));
+  const groups=new Map();
+  for (const row of rows) {
+    if (!groups.has(row.target.id)) groups.set(row.target.id,[]);
+    groups.get(row.target.id).push(row);
+  }
+  return {rows:[...groups.values()].flat(),skipped,groups};
+}
+
+const autoButton=byId("auto-start"),autoToggle=byId("auto-toggle");
+let autoPlan=null,autoStarting=false;
+function renderAutoPlan() {
+  const panel=byId("auto-plan");
+  panel.hidden=!snapshot || !workbench || archiveMode || batchRunning;
+  if (panel.hidden) return;
+  autoPlan=makeAutoPlan(snapshot,workbench);
+  const {rows,skipped,groups}=autoPlan;
+  const blocked=snapshot.issues?.length || !Number.isFinite(Date.parse(snapshot.now));
+  autoButton.disabled=!!(blocked || autoStarting || !rows.length || sending || workbench.activeRun?.status==="running");
+  const count=new Set(rows.map(r=>r.entry.id)).size;
+  const dy=rows.filter(r=>r.target.dy).length;
+  byId("auto-total").textContent="全池排期 · "+count+" 部作品 · "+groups.size+" 个账号";
+  byId("auto-summary").textContent=blocked ? "请刷新并检查台账后再发布" :
+    "抖音 "+dy+" 条 · 视频号 "+(rows.length-dy)+" 条"+(skipped.length?" · 跳过 "+skipped.length+" 项":"")+
+    "　"+activeBatchTimes().join(" / ")+" · 含周末";
+  autoButton.textContent="一键全平台排期发布"+(rows.length?"（"+rows.length+"）":"");
+  if (byId("auto-details").hidden) return;
+  const list=byId("auto-rows");
+  list.replaceChildren();
+  for (const item of [...rows,...skipped]) {
+    const line=node("div","auto-row");
+    line.dataset.skip=String(!item.target);
+    line.append(node("b","",item.target?.label||item.label||"跳过"),node("time","",item.schedule||item.reason),
+      node("span","",item.entry.title));
+    list.append(line);
+  }
+  if (!list.childElementCount) list.append(node("p","","当前没有待排期作品"));
+}
+autoToggle.onclick=()=>{
+  const details=byId("auto-details");
+  details.hidden=!details.hidden;
+  autoToggle.setAttribute("aria-expanded",String(!details.hidden));
+  autoToggle.textContent=details.hidden?"查看安排":"收起安排";
+  renderAutoPlan();
+};
+function showAutoTimes() {
+  byId("auto-times").replaceChildren(...batchTimes.map((hm,i)=>{
+    const input=node("input");
+    input.type="time";
+    input.value=hm;
+    input.setAttribute("aria-label","全平台时段 "+(i+1));
+    input.onchange=()=>{
+      if (!BATCH_TIME_RE.test(input.value) || batchTimes.some((t,k)=>i!==k && t===input.value)) {
+        input.value=batchTimes[i];
+        return;
+      }
+      batchTimes[i]=input.value;
+      saveBatchTimes(batchTimes);
+      renderAutoPlan();
+    };
+    return input;
+  }));
+}
+showAutoTimes();
+
 const batchDialog=byId("batch-dialog"), batchDate=byId("batch-date"), batchAccount=byId("batch-account");
 const batchConfirm=byId("batch-confirm"), batchNotice=byId("batch-note");
 function batchHint(text,error=false) {
@@ -1277,12 +1425,14 @@ function renderBatchSlotBar() {
     input.value=val;
     input.setAttribute("aria-label","默认档期 "+(idx+1));
     input.onchange=()=>{
-      if (!BATCH_TIME_RE.test(input.value)) {
+      if (!BATCH_TIME_RE.test(input.value) || batchTimes.some((t,k)=>k!==idx && t===input.value)) {
         input.value=batchTimes[idx];
         return;
       }
       batchTimes[idx]=input.value;
       saveBatchTimes(batchTimes);
+      showAutoTimes();
+      renderAutoPlan();
       resetBtn.hidden=batchTimes.every((t,i)=>t===DEFAULT_BATCH_TIMES[i]);
       updateBatchPlan();
     };
@@ -1291,6 +1441,8 @@ function renderBatchSlotBar() {
   const resetBtn=control("恢复默认","mini-chip",()=>{
     batchTimes=[...DEFAULT_BATCH_TIMES];
     saveBatchTimes(batchTimes);
+    showAutoTimes();
+    renderAutoPlan();
     inputs.forEach((inp,i)=>{ inp.value=batchTimes[i]; });
     resetBtn.hidden=true;
     updateBatchPlan();
@@ -1430,8 +1582,8 @@ function batchProgress(message,error=false) {
   } else batchResult.append(control("关闭","text-button",()=>{batchResult.hidden=true;}));
 }
 function batchSignature(entry) {
-  return JSON.stringify([entry.id,entry.modified,entry.title,entry.copy,entry.videos[0]?.name,
-    entry.videos[0]?.size,entry.cover34?.sha256,entry.cover43?.sha256,entry.scope]);
+  return JSON.stringify([batchName(entry),entry.modified,entry.title,entry.copy,entry.parsedCopy,entry.videos[0]?.name,
+    entry.videos[0]?.size,entry.cover34?.sha256,entry.cover43?.sha256,entry.scope,entry.note]);
 }
 async function batchRead(path) {
   const response=await fetch(path,{cache:"no-store",signal:AbortSignal.timeout(12000)});
@@ -1446,12 +1598,18 @@ async function checkBatch(rows) {
   const now=Date.parse(pool.now);
   if (!Number.isFinite(now)) throw new Error("无法核对当前时间。");
   for (const row of rows) {
-    const {entry,target,schedule}=row;
+    const {entry,target}=row;
     const live=pool.entries.find(e=>e.id===entry.id);
     if (!live || batchSignature(live)!==batchSignature(entry) ||
-        !batchTargets(live,"all",wb).some(t=>t.id===target.id && t.label===target.label)) {
+        !(row.auto?assignedTargets(live,wb):batchTargets(live,"all",wb)).some(t=>t.id===target.id && t.label===target.label)) {
       throw new Error("《"+entry.title+"》素材、账号或发布状态已变化，请重新选择。");
     }
+    // 长队列可能跨过平台最短提前量。自动计划只顺延原账号，不改用户手填的时刻。
+    if (row.auto && (batchMillis(row.schedule)<now+(target.dy?125:10)*60000 || !calendar.available(target,row.schedule))) {
+      row.schedule=nextAutoSlot(target,calendar,now);
+      if (!row.schedule) throw new Error("未来 14 天内没有可用档期");
+    }
+    const schedule=row.schedule;
     const dt=batchMillis(schedule);
     const conflict=row.custom ? calendar.hasExact(target,schedule) : !calendar.available(target,schedule);
     if (!Number.isFinite(dt) || dt<now+(target.dy?125:10)*60000 || dt>now+14*batchDay || conflict) {
@@ -1482,10 +1640,12 @@ async function runScheduledItem({entry,target,schedule},keepWechatOpen) {
     if (run.status==="completed") {
       if (run.ledgerSynced) {
         const pool=await batchRead("/api/pool");
-        const saved=pool.entries.find(e=>batchName(e)===batchName(entry))?.accounts.find(a=>a.name===target.field);
+        const matches=pool.entries.filter(e=>batchName(e)===batchName(entry));
+        if (matches.length!==1) throw new Error("台账中未找到唯一的作品目录，请核对。");
+        const saved=matches[0].accounts.find(a=>a.name===target.field);
         const scheduledOk=saved?.status.includes("已排期") && saved.status.includes(schedule);
         const alreadyOk=saved?.status.includes("已发布") && !saved.status.includes("待核验");
-        if ((scheduledOk || alreadyOk) && (target.dy || saved.status.startsWith(target.name+" "))) return;
+        if ((scheduledOk || alreadyOk) && (target.dy || saved.status.startsWith(target.name+" "))) return matches[0];
         throw new Error("平台回执与本地排期不一致，请先核对。");
       }
       completedAt ||= Date.now();
@@ -1514,9 +1674,16 @@ async function startBatch(rows) {
       batchProgress((done+1)+" / "+rows.length+"　"+label+"，请保持工作台打开");
       sessionStorage.setItem(batchMarker,label);
       // 同批可能穿插抖音作品，最后一条视频号任务才收起窗口。
-      await runScheduledItem(row,rows.slice(done+1).some(next=>!next.target.dy));
+      const saved=await runScheduledItem(row,rows.slice(done+1).some(next=>!next.target.dy));
       sessionStorage.removeItem(batchMarker);
       done++;
+      // 仅接受本次已确认回执导致的目录迁移，后续平台仍须按最初素材和目标重新校验。
+      for (const next of rows.slice(done)) {
+        if (next.entry.id!==row.entry.id || saved.id===row.entry.id) continue;
+        if (row.entry.state!=="待发布" || saved.state!=="发布中" || saved.id!=="发布中/"+batchName(row.entry) ||
+            batchSignature(saved)!==batchSignature(row.entry)) throw new Error("作品目录或素材发生意外变化，请核对后继续。");
+        next.entry={...next.entry,id:saved.id,state:saved.state};
+      }
     }
   } catch (err) {
     problem=(rows[done]?.entry.title || "")+" · "+(err.name==="Error"?err.message:"连接中断，请核对平台记录后再操作。");
@@ -1532,6 +1699,23 @@ async function startBatch(rows) {
     if (!batchMode) batchRows=[];
   }
 }
+autoButton.onclick=async()=>{
+  if (autoButton.disabled || autoStarting || batchRunning || !autoPlan?.rows.length) return;
+  autoStarting=true;
+  autoButton.disabled=true;
+  const rows=autoPlan.rows.map(r=>({...r}));
+  try {
+    await navigator.locks.request("publishing-workbench-queue",{ifAvailable:true},async lock=>{
+      if (!lock) return batchProgress("另一个工作台页面正在批量发布。",true);
+      await startBatch(rows);
+    });
+  } catch {
+    batchProgress("无法锁定发布队列，请核对任务状态后重试。",true);
+  } finally {
+    autoStarting=false;
+    renderAutoPlan();
+  }
+};
 batchConfirm.onclick=async()=>{
   if (batchConfirm.disabled || batchRunning || !batchRows.length) return;
   const rows=[...batchRows];
@@ -1666,7 +1850,7 @@ function populateUploadAccounts() {
       const box = node("input");
       box.type = "checkbox";
       box.value = acct.key;
-      box.checked = true;
+      box.checked = false;
       label.append(box, node("span", "", acct.label));
       return label;
     }));
@@ -1795,7 +1979,12 @@ uploadForm.onsubmit = async event => {
   if (byId("up-skip-wechat").checked) form.append("skipWechat", "1");
   const dyBoxes = [...byId("up-douyin-list").querySelectorAll("input[type=checkbox]")];
   if (dyBoxes.length) {
-    form.append("douyinAccounts", JSON.stringify(dyBoxes.filter(b => b.checked).map(b => b.value)));
+    const selected=dyBoxes.filter(b=>b.checked);
+    form.append("douyinAccounts", JSON.stringify(selected.map(b=>b.value)));
+    if (selected.length) {
+      const labels=selected.map(b=>workbench.douyin.accounts.find(a=>a.key===b.value)?.label).filter(Boolean);
+      form.append("scope",labels.map(label=>"抖音「"+label.replace(/^抖音\s*/,"")+"」").join("、"));
+    }
   }
 
   uploadBusy = true;
