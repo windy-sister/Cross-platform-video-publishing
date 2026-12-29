@@ -17,6 +17,13 @@ from urllib.request import ProxyHandler, Request, build_opener
 import webbrowser
 
 from covers import import_cover, require_covers, scan_covers
+from panel_features import (
+    detect_overdue_schedules,
+    read_analytics_summary,
+    save_entry_copy,
+    serve_analytics_asset,
+    settle_overdue_entries,
+)
 
 
 HERE = Path(__file__).resolve().parent
@@ -28,8 +35,6 @@ STATIC = {
     "/": "index.html",
     "/panel.css": "panel.css",
     "/panel.js": "panel.js",
-    "/interaction.js": "interaction.js",
-    "/viewing.js": "viewing.js",
     "/favicon.svg": "favicon.svg",
     "/favicon.ico": "favicon.ico",
     "/icon.png": "icon.png",
@@ -646,6 +651,7 @@ def get_snapshot(root):
                 if at >= now:
                     upcoming.append({"id": entry["id"], "title": entry["title"], "account": account["name"], "at": at.isoformat()})
     upcoming.sort(key=lambda event: event["at"])
+    overdue = detect_overdue_schedules(entries, now, DATE)
     # 历史台账里的工作日推荐时间不再覆盖三档排期。
     slots = list(DEFAULT_SLOTS)
     intel = compute_schedule_intel(entries, slots, now, load_wechat_accounts(workbench_dir(root)))
@@ -662,6 +668,7 @@ def get_snapshot(root):
         "slots": slots,
         "quota": intel,
         "upcoming": upcoming,
+        "overdue": overdue,
         "issues": issues,
     }
 
@@ -1808,12 +1815,12 @@ class Panel(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
-    def reply(self, code, data, mime):
+    def reply(self, code, data, mime, csp=POLICY):
         self.send_response(code)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", POLICY)
+        self.send_header("Content-Security-Policy", csp)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(data)
@@ -1863,6 +1870,19 @@ class Panel(BaseHTTPRequestHandler):
                 self.reply_json(200, get_snapshot(self.server.pool))
             elif url.path == "/api/workbench/status":
                 self.reply_json(200, get_workbench_status(self.server.pool))
+            elif url.path == "/api/analytics/summary":
+                self.reply_json(200, read_analytics_summary(workbench_dir(self.server.pool)))
+            elif url.path == "/analytics":
+                self.send_response(302)
+                self.send_header("Location", "/analytics/")
+                self.end_headers()
+            elif url.path.startswith("/analytics/"):
+                asset = serve_analytics_asset(workbench_dir(self.server.pool), url.path)
+                if not asset:
+                    self.send_error(404)
+                else:
+                    data, mime, csp = asset
+                    self.reply(200, data, mime, csp=csp)
             elif url.path == "/media":
                 self.send_media(parse_qs(url.query, keep_blank_values=True))
             else:
@@ -1906,8 +1926,9 @@ class Panel(BaseHTTPRequestHandler):
                 length = int(self.headers.get("Content-Length") or "0")
                 if not 0 < length <= 20 * 1024 * 1024:
                     raise ValueError("请选择 20 MB 以内的封面")
-                filename = import_cover(folder, params.get("slot", [""])[0], self.rfile.read(length))
-                self.reply_json(200, {"name": filename})
+                overwrite = params.get("overwrite", ["0"])[0] in ("1", "true")
+                filename = import_cover(folder, params.get("slot", [""])[0], self.rfile.read(length), overwrite=overwrite)
+                self.reply_json(200, {"name": filename, "overwritten": overwrite})
                 return
             body = self.read_json_body()
 
@@ -2193,6 +2214,80 @@ class Panel(BaseHTTPRequestHandler):
                 title = str(body.get("title") or "").strip() or None
                 update_ledger_row(self.server.pool, name, updates=updates, new_state=state, title=title)
                 self.reply_json(200, {"ok": True, "entryId": entry_id})
+
+            elif url.path == "/api/entry/copy":
+                if self.headers.get_content_type() != "application/json":
+                    raise ValueError("请使用 JSON 请求")
+                entry_id = str(body.get("entryId") or "").strip()
+                result = save_entry_copy(
+                    self.server.pool,
+                    entry_id,
+                    body,
+                    resolve_folder_fn=resolve_entry_folder,
+                    read_text_fn=read_text,
+                    parse_copy_fn=parse_copy,
+                    update_ledger_fn=update_ledger_row,
+                    max_title_len=MAX_TITLE_LEN,
+                )
+                self.reply_json(200, result)
+
+            elif url.path == "/api/entry/settle-overdue":
+                if self.headers.get_content_type() != "application/json":
+                    raise ValueError("请使用 JSON 请求")
+                result = settle_overdue_entries(
+                    self.server.pool,
+                    body,
+                    snapshot_fn=get_snapshot,
+                    read_ledger_fn=read_ledger,
+                    update_ledger_fn=update_ledger_row,
+                    all_published_fn=all_targets_published,
+                    move_state_fn=move_entry_state,
+                )
+                self.reply_json(200, result)
+
+            elif url.path == "/api/workbench/collect":
+                check_wechat_window()
+                wb_dir, engine = self._require_workbench()
+                accounts_arg = str(body.get("accounts") or "").strip()
+                if not accounts_arg:
+                    configured = load_wechat_accounts(wb_dir)
+                    if not configured:
+                        raise ValueError("尚未配置可采集的视频号账号")
+                    accounts_arg = ",".join(configured)
+                run_id = "collect-" + datetime.now(BEIJING).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
+                meta = {
+                    "id": run_id,
+                    "action": "collect",
+                    "entryId": "",
+                    "title": f"采集视频号复盘数据 ({accounts_arg})",
+                    "account": accounts_arg,
+                    "mode": "collect",
+                    "schedule": "",
+                    "dryRun": False,
+                }
+                rec = launch_via_bridge(
+                    wb_dir,
+                    meta,
+                    {
+                        "action": "collect",
+                        "accounts": accounts_arg,
+                        "switchInSession": True,
+                    },
+                )
+                if not rec:
+                    log_file = wb_dir / "logs" / f"console-{run_id}.log"
+                    log_file.parent.mkdir(parents=True, exist_ok=True)
+                    ps_args = [
+                        "-File", str(engine),
+                        "-NoPause",
+                        "-CollectOnly",
+                        "-Yes",
+                        "-Accounts", accounts_arg,
+                        "-SwitchInSession",
+                        "-LogFile", str(log_file),
+                    ]
+                    rec = launch_workbench_run(self.server.pool, wb_dir, meta, ps_args, log_file)
+                self.reply_json(202, {"id": rec["id"], "status": rec["status"], "viaBridge": bool(rec.get("bridgeRunId"))})
 
             elif url.path == "/api/entry/move":
                 entry_id = str(body.get("entryId") or "").strip()

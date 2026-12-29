@@ -7,8 +7,8 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1">
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
   <link rel="apple-touch-icon" href="/icon.png?v=1">
-  <link rel="stylesheet" href="/panel.css?v=27">
-  <script src="/panel.js?v=44" defer></script>
+  <link rel="stylesheet" href="/panel.css?v=30">
+  <script src="/panel.js?v=45" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -28,6 +28,10 @@
       </div>
       <nav class="tabs" id="tabs" aria-label="按发布状态筛选"></nav>
       <div class="header-actions">
+        <div class="env-pill" id="env-status" hidden title="本地桥接与平台就绪状态">
+          <i aria-hidden="true"></i><span id="env-status-text">检测环境…</span>
+        </div>
+        <button class="button icon-only" id="theme-toggle" type="button" aria-label="切换深浅色外观" title="切换亮色 / 暗色主题"><span data-icon="theme"></span></button>
         <button class="button upload-trigger" id="upload-open" type="button"><span data-icon="upload"></span><span>上传素材</span></button>
         <div class="login-picker">
           <button class="button primary" id="login-open" type="button" data-task="login" aria-expanded="false" aria-controls="login-options">登录发布页<span data-icon="down"></span></button>
@@ -39,6 +43,7 @@
   </header>
   <main class="container">
     <div id="issues" class="issues" role="status" hidden></div>
+    <div id="overdue-bar" class="overdue-bar" role="status" hidden></div>
     <div id="login-notice" role="status" hidden></div>
     <div id="wb-banner" role="status" hidden></div>
     <div id="batch-result" role="status" hidden></div>
@@ -65,8 +70,20 @@
         <h2>作品看板<span id="work-count"></span></h2>
         <div class="platforms" id="platforms" role="group" aria-label="按平台筛选"></div>
         <select id="douyin-filter" aria-label="筛选抖音账号" hidden></select>
+        <div class="view-switch" id="view-switch" role="group" aria-label="切换排版视图">
+          <button type="button" data-view="grid" aria-pressed="true" title="海报画廊卡片"><span data-icon="grid"></span><span>画廊</span></button>
+          <button type="button" data-view="table" aria-pressed="false" title="紧凑巡检表格"><span data-icon="table"></span><span>表格</span></button>
+          <button type="button" data-view="schedule" aria-pressed="false" title="14天账号排期矩阵"><span data-icon="clock"></span><span>排期表</span></button>
+          <button type="button" data-view="analytics" aria-pressed="false" title="播放与完播数据复盘"><span data-icon="chart"></span><span>数据复盘</span></button>
+        </div>
         <div class="filters">
-          <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="搜索作品或账号" aria-label="搜索作品或账号"></label>
+          <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="搜索作品或账号 ( / )" aria-label="搜索作品或账号"></label>
+          <select id="sort-select" aria-label="排序方式" title="作品排序方式">
+            <option value="default">默认排序</option>
+            <option value="schedule">近期排期优先</option>
+            <option value="modified">最新修改优先</option>
+            <option value="title">按标题排序</option>
+          </select>
           <button id="batch-start" class="button" type="button" hidden>批量发布</button>
           <button id="archive-start" class="button" type="button" hidden>批量归档</button>
         </div>
@@ -83,6 +100,8 @@
         <button id="archive-dismiss" type="button" class="text-button">关闭</button>
       </div>
       <div id="works" aria-live="polite"><div class="empty">正在读取作品…</div></div>
+      <div id="schedule-board" class="schedule-board" hidden></div>
+      <div id="analytics-board" class="analytics-board" hidden></div>
     </section>
   </main>
 
@@ -234,6 +253,10 @@
     <div id="batch-times"></div>
     <div id="batch-plan"></div>
     <div class="batch-footer">
+      <label class="upload-check batch-skip-option">
+        <input type="checkbox" id="batch-skip-error">
+        <span>单条偶发失败时跳过并继续发布其余无冲突作品</span>
+      </label>
       <p id="batch-note" role="status"></p>
       <button type="button" id="batch-confirm" class="button primary"></button>
     </div>
@@ -242,7 +265,10 @@
     <div class="dialog-header">
       <div><p class="dialog-state" id="detail-state"></p><h2 id="detail-title"></h2></div>
       <div class="drawer-controls">
-      <button class="close" id="close" type="button" aria-label="关闭详情"><span data-icon="close"></span></button></div>
+        <button class="close nav-step" id="detail-prev" type="button" aria-label="上一条作品" title="上一条作品 (Alt+←)"><span data-icon="left"></span></button>
+        <button class="close nav-step" id="detail-next" type="button" aria-label="下一条作品" title="下一条作品 (Alt+→)"><span data-icon="right"></span></button>
+        <button class="close" id="close" type="button" aria-label="关闭详情"><span data-icon="close"></span></button>
+      </div>
     </div>
     <div class="dialog-body" id="detail-body"></div>
   </dialog>

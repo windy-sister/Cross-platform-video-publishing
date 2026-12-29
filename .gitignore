@@ -5,6 +5,8 @@
 /发布管理.md
 /发布管理.md.tmp
 /.panel/.douyin-profiles/
+/.panel/.cache/
+/.panel/.runtime/
 /.panel/*.local.json
 /.panel/.*-profiles/
 

@@ -2,6 +2,7 @@
 from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
+import os
 from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
@@ -91,24 +92,41 @@ def require_covers(files):
     return found
 
 
-def import_cover(folder: Path, key, data):
+def import_cover(folder: Path, key, data, *, overwrite=False):
     if key not in RATIOS:
         raise ValueError("请选择有效的封面比例")
     actual, fmt, meta = inspect_bytes(data)
     if key != actual:
         raise ValueError(f"需要 {TITLES[key]}，所选图片为 {meta['width']}×{meta['height']}")
     with IMPORT_LOCK:
-        scan_covers((p for p in folder.iterdir() if p.is_file() and not p.is_symlink()), importing=key)
+        existing_files = [p for p in folder.iterdir() if p.is_file() and not p.is_symlink()]
+        if not overwrite:
+            scan_covers(existing_files, importing=key)
         suffix = ".jpg" if fmt == "JPEG" else ".png"
         target = folder / f"封面_{key[0]}比{key[1]}{suffix}"
-        if target.exists():
+        if not overwrite and target.exists():
             raise ValueError(f"已存在同名文件 {target.name}，请先在素材目录中核对")
+        old_same_slot = []
+        if overwrite:
+            found, _, _ = scan_covers(existing_files, fresh=True)
+            if key in found:
+                old_same_slot.append(found[key][0])
+            for p in existing_files:
+                if p.stem.lower() == f"封面_{key[0]}比{key[1]}" and p not in old_same_slot:
+                    old_same_slot.append(p)
         stream = NamedTemporaryFile(dir=folder, delete=False)
         tmp = Path(stream.name)
         try:
             with stream:
                 stream.write(data)
-            target.hardlink_to(tmp)
+            if overwrite:
+                os.replace(tmp, target)
+                for old_path in old_same_slot:
+                    if old_path != target:
+                        old_path.unlink(missing_ok=True)
+                inspect_path.cache_clear()
+            else:
+                target.hardlink_to(tmp)
         finally:
             tmp.unlink(missing_ok=True)
         return target.name

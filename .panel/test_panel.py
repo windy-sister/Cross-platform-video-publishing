@@ -691,6 +691,106 @@ class LedgerAndGuardTests(ExampleAccountTests):
         self.assertEqual(b_status, 201)
         self.assertTrue(b_res["ok"])
 
+    def test_copy_edit_cover_overwrite_overdue_settle_and_analytics(self):
+        # 1. Inline copy editing updates 发布文案.txt, preserves scope, and syncs ledger title
+        folder = self.tmp / "待发布" / "测试作品"
+        (folder / "发布文案.txt").write_text(
+            "发布标题\n旧标题测试内容！\n\n简介\n旧正文内容。\n\n话题\n#测试 #3Q\n\n指定发布范围\n仅视频号「示例频道」\n",
+            encoding="utf-8",
+        )
+        res = server.save_entry_copy(
+            self.tmp,
+            "待发布/测试作品",
+            {
+                "title": "新标题已在线修改！",
+                "shortTitle": "在线短标题测试！",
+                "body": "在线修改后的精简正文。",
+                "tags": "#新车 #3Q智能 #机械 #科普 #实测",
+                "comment": "评论区互动问题？",
+            },
+            resolve_folder_fn=server.resolve_entry_folder,
+            read_text_fn=server.read_text,
+            parse_copy_fn=server.parse_copy,
+            update_ledger_fn=server.update_ledger_row,
+            max_title_len=server.MAX_TITLE_LEN,
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["title"], "新标题已在线修改！")
+        self.assertEqual(res["parsedCopy"]["scope"], "仅视频号「示例频道」")
+        self.assertEqual(res["parsedCopy"]["warnings"], [])
+        rows, _ = server.read_ledger(self.tmp)
+        self.assertEqual(rows["测试作品"]["作品"], "新标题已在线修改！")
+        with self.assertRaises(ValueError):
+            server.save_entry_copy(
+                self.tmp,
+                "待发布/测试作品",
+                {"title": "超" * 30, "body": "正文"},
+                resolve_folder_fn=server.resolve_entry_folder,
+                read_text_fn=server.read_text,
+                parse_copy_fn=server.parse_copy,
+                update_ledger_fn=server.update_ledger_row,
+            )
+
+        # 2. Cover overwrite replaces existing slot atomically (even changing PNG -> JPEG), while default refuses
+        first_png = png(90, 120)
+        with self.assertRaises(ValueError):
+            server.import_cover(folder, "34", first_png, overwrite=False)
+        buf = BytesIO()
+        Image.new("RGB", (90, 120), (10, 90, 200)).save(buf, format="JPEG")
+        new_jpg = buf.getvalue()
+        replaced_name = server.import_cover(folder, "34", new_jpg, overwrite=True)
+        self.assertEqual(replaced_name, "封面_3比4.jpg")
+        self.assertTrue((folder / "封面_3比4.jpg").is_file())
+        self.assertEqual(len([p for p in folder.iterdir() if "3比4" in p.name or "竖" in p.name]), 1)
+
+        # 3. Overdue schedule detection & settlement with auto-archive
+        server.move_entry_state(self.tmp, "待发布/测试作品", "发布中")
+        server.update_ledger_row(
+            self.tmp,
+            "测试作品",
+            updates={
+                "抖音 @demoA": "不发布",
+                "抖音 示例乙": "不发布",
+                "微信视频号": "示例频道 已排期 · 2026-01-02 08:00（北京时间）",
+            },
+            new_state="发布中",
+        )
+        snap = server.get_snapshot(self.tmp)
+        self.assertEqual(len(snap["overdue"]), 1)
+        self.assertEqual(snap["overdue"][0]["account"], "微信视频号")
+        settled = server.settle_overdue_entries(
+            self.tmp,
+            {"autoArchive": True},
+            snapshot_fn=server.get_snapshot,
+            read_ledger_fn=server.read_ledger,
+            update_ledger_fn=server.update_ledger_row,
+            all_published_fn=server.all_targets_published,
+            move_state_fn=server.move_entry_state,
+        )
+        self.assertEqual(settled["settled"], 1)
+        self.assertEqual(settled["archivedEntries"], ["已经发布/测试作品"])
+        self.assertTrue((self.tmp / "已经发布" / "测试作品").is_dir())
+        rows_after, _ = server.read_ledger(self.tmp)
+        self.assertIn("示例频道 已发布 · 2026-01-02 08:00", rows_after["测试作品"]["微信视频号"])
+
+        # 4. Analytics summary & path-traversal safety
+        board_dir = self.tmp / "媒体工作台" / "workspace" / "可视化看板"
+        board_dir.mkdir(parents=True, exist_ok=True)
+        (board_dir / "index.html").write_text("<!doctype html><title>board</title>", encoding="utf-8")
+        (board_dir / "data.js").write_text(
+            'window.DASHBOARD_DATA = {"generatedAt":"2026-12-29 16:00","accounts":[{"name":"示例频道","workCount":2,"totalPlay":1500}],"works":[{"play":1000,"like":50},{"play":500,"like":30}],"douyinWorks":[]};',
+            encoding="utf-8",
+        )
+        summary = server.read_analytics_summary(self.tmp / "媒体工作台")
+        self.assertTrue(summary["installed"])
+        self.assertTrue(summary["hasData"])
+        self.assertEqual(summary["accountCount"], 1)
+        self.assertEqual(summary["workCount"], 2)
+        self.assertEqual(summary["totalPlays"], 1500)
+        self.assertEqual(summary["totalLikes"], 80)
+        self.assertIsNotNone(server.serve_analytics_asset(self.tmp / "媒体工作台", "/analytics/"))
+        self.assertIsNone(server.serve_analytics_asset(self.tmp / "媒体工作台", "/analytics/../../secret.txt"))
+
 
 class LiveSnapshotTests(unittest.TestCase):
     @unittest.skipUnless((POOL_ROOT / "发布管理.md").exists(), "尚未初始化发布池")

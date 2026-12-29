@@ -8,7 +8,7 @@
 
 ## 一、工作台服务地址与前置检查
 
-本地工作台默认运行在 `http://127.0.0.1:38180`（若通过 `--port` 指定端口，如 `38176`，请按实际端口访问）。所有接口仅接受本机 `Host` / `Origin` 请求。
+本地工作台常驻运行在 `http://127.0.0.1:38176`（启动器默认 `38180`，请按实际监听端口访问）。所有接口仅接受本机 `Host` / `Origin` 请求。
 
 执行任何写操作前，先调用以下只读接口核对服务与账号状态：
 
@@ -71,7 +71,7 @@
 
 ```powershell
 # 使用 Windows 自带 curl.exe 上传完整作品包（标题 8-16 字，正文 <=55 字）
-curl.exe -X POST "http://127.0.0.1:38180/api/entry/upload" `
+curl.exe -X POST "http://127.0.0.1:38176/api/entry/upload" `
   -F "video=@D:\exports\demo.mp4" `
   -F "cover34=@D:\exports\cover_3x4.jpg" `
   -F "title=示例车型深度体验，到底值吗？" `
@@ -86,7 +86,7 @@ curl.exe -X POST "http://127.0.0.1:38180/api/entry/upload" `
 import subprocess, json
 
 cmd = [
-    "curl.exe", "-sS", "-X", "POST", "http://127.0.0.1:38180/api/entry/upload",
+    "curl.exe", "-sS", "-X", "POST", "http://127.0.0.1:38176/api/entry/upload",
     "-F", r"video=@D:\exports\demo.mp4",
     "-F", r"cover34=@D:\exports\cover_3x4.jpg",
     "-F", r"copyFile=@D:\exports\发布文案.txt",
@@ -106,7 +106,7 @@ assert result.get("ok"), result
 
 - `POST /api/entry/cover?entryId=待发布%2F作品目录&slot=34`（或 `slot=43`）
 - `Content-Type: image/jpeg` 或 `image/png`，请求体为图片原始二进制字节（≤ 20 MB）。
-- 该接口**不会覆盖**已存在的同比例封面，避免误替换。
+- 该接口默认**不会覆盖**已存在的同比例封面；如需替换已有封面，可显式附加 `&overwrite=1`（先校验新图尺寸编码无误再原子替换）。
 
 ### 2. 直接写入本地目录的规范
 
@@ -153,10 +153,14 @@ assert result.get("ok"), result
 
 | 接口 | 用途 | 关键参数 |
 | --- | --- | --- |
+| `POST /api/entry/copy` | 在线修改作品的 `发布文案.txt` 并同步台账标题 | `entryId`、`title`、`shortTitle`、`body`、`tags`、`comment`、`scope`（或 `copyText`） |
+| `POST /api/entry/settle-overdue` | 将已过排期时间的 `已排期` 条目转为 `已发布` 并按需自动归档 | `entryIds`（可选数组，留空处理全部逾期项）、`autoArchive`（默认 `true`） |
 | `POST /api/entry/status` | 更新或新增 `发布管理.md` 台账行 | `entryId`、账号列名（如 `微信视频号`）、`备注`、`title` |
 | `POST /api/entry/move` | 流转作品目录并同步更新台账路径 | `entryId`、`targetState`（`待发布` / `发布中` / `已经发布`） |
 | `POST /api/douyin/publish` | 触发抖音发布或预检 | `entryId`、`accountKey`、`schedule`（可选 `YYYY-MM-DD HH:MM`）、`aiDeclaration`、`dryRun`、`coverHashes` |
-| `POST /api/workbench/publish` | 触发微信视频号发布、草稿或预检 | `entryId`、`account`、`mode`（`publish` / `draft`）、`schedule`、`dryRun` |
+| `POST /api/workbench/publish` | 触发微信视频号发布、草稿或预检 | `entryId`、`account`、`mode`（`publish` / `draft`）、`schedule`、`declareOriginal`、`dryRun` |
+| `POST /api/workbench/collect` | 触发微信视频号播放与互动数据采集并更新复盘看板 | `accounts`（可选逗号分隔昵称，留空采集全部已配置视频号） |
+| `GET /api/analytics/summary` | 读取视频号与抖音复盘看板汇总指标 | 无 |
 | `POST /api/run/cancel` | 中止当前本机直接托管的运行中任务 | `{}` |
 | `POST /api/maintenance/cleanup` | 清理历史 `console-batches` 缓存与临时文件 | `{}` |
 

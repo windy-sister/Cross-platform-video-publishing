@@ -12,8 +12,11 @@ let activePlatform = "all";
 const platformLabels = {all:"全部平台", wechat:"视频号", douyin:"抖音"};
 let loading = false, sending = false;
 let visibleEntries = [];
+let activeView = "grid", overdueOnly = false, analyticsLoaded = false;
 const iconPaths = {
   down: "M6 9l6 6 6-6",
+  left: "M15 6l-6 6 6 6",
+  right: "M9 6l6 6-6 6",
   library: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z M10 9l5 3-5 3z",
   search: "M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5",
   refresh: "M20 10a8 8 0 0 0-14-3L3.5 10m0-5v5h5M4 14a8 8 0 0 0 14 3l2.5-3m0 5v-5h-5",
@@ -21,6 +24,11 @@ const iconPaths = {
   upload: "M3 15v4q0 2 2 2h14q2 0 2-2v-4M12 15V3m-5 5 5-5 5 5",
   music: "M14 15a5 5 0 1 1-5-5v3a2 2 0 1 0 2 2V2h3q.7 4.4 6 5v3q-3.4-.2-6-2z",
   camera: "M3 6h12v12H3zM15 10l6-3v10l-6-3z",
+  grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
+  table: "M4 6h16M4 12h16M4 18h16",
+  clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3.5 2",
+  chart: "M4 20h16M7 16v-5M12 16V7M17 16v-8",
+  theme: "M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z",
 };
 function icon(key) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -211,6 +219,7 @@ function archiveFeedback(message, failed = false) {
 
 function toggleArchive(enabled, publish = false) {
   if (archiveBusy || batchRunning) return;
+  if (enabled && (activeView === "schedule" || activeView === "analytics")) setView("grid");
   batchMode = enabled && publish;
   syncDouyinFilter();
   byId("batch-filter").hidden=!batchMode;
@@ -311,6 +320,36 @@ window.addEventListener("blur", stopPreview);
 window.addEventListener("pagehide", stopPreview);
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopPreview(); });
 
+function buildWorkMatrix(entry) {
+  const wrap = node("div", "work-matrix");
+  const overdueSet = new Set((entry.overdueAccounts || []).map(o => o.name));
+  const active = (entry.accounts || []).filter(a => !/不发布|未登记/.test(a.status || ""));
+  const list = active.length ? active : (entry.accounts || []).filter(a => !/不发布/.test(a.status || "")).slice(0, 2);
+  for (const acct of list) {
+    const isWx = acct.name === "微信视频号";
+    const shortName = isWx
+      ? (acct.status.match(/^(.+?)\s+(?:未提交|已排期|发布中|审核中|已发布|已发表|已提交|待核验)/)?.[1] || entry.suggestedWechat || "视频号")
+      : acct.name.replace(/^抖音\s*/, "");
+    const [label, tone] = summarizeStatus(acct.status || "");
+    const stamp = (acct.status || "").match(/\d{4}-(\d\d-\d\d \d\d:\d\d)/)?.[1] || "";
+    const isOverdue = overdueSet.has(acct.name);
+    let shortState = label;
+    if (isOverdue) shortState = "已到点" + (stamp ? " " + stamp.slice(0, 5) : "");
+    else if (label === "已排期" && stamp) shortState = stamp;
+    else if (label === "已发布") shortState = "已发";
+    else if (label === "未提交") shortState = "待发";
+    const chip = node("span", "acct-chip");
+    chip.dataset.plat = isWx ? "wx" : "dy";
+    chip.dataset.tone = isOverdue ? "overdue" : tone;
+    chip.title = acct.name + " · " + displayRecord(acct.status);
+    const dot = node("i");
+    dot.setAttribute("aria-hidden", "true");
+    chip.append(dot, document.createTextNode(shortName + " · " + shortState));
+    wrap.append(chip);
+  }
+  return wrap;
+}
+
 function workCard(entry) {
   const card = node("article", "work");
   const selectable = archiveMode && canArchive(entry);
@@ -343,10 +382,28 @@ function workCard(entry) {
     thumb.append(img);
   } else showPlaceholder();
 
+  const badges = node("span", "thumb-badges");
+  if (entry.cover34 && entry.cover43) {
+    const b = node("span", "thumb-badge", "双封面");
+    b.dataset.tone = "ok";
+    badges.append(b);
+  } else if (!entry.cover34 && entry.state !== "已经发布") {
+    const b = node("span", "thumb-badge", "缺竖封");
+    b.dataset.tone = "warn";
+    badges.append(b);
+  }
+  if ((entry.overdueAccounts || []).length) {
+    const b = node("span", "thumb-badge", "已到点");
+    b.dataset.tone = "warn";
+    badges.append(b);
+  }
+  if (badges.childElementCount) thumb.append(badges);
+
   const file = entry.videos[0];
-  if (file?.url && !archiveMode) bindPreview(card, thumb, file.url);
+  if (file?.url && !archiveMode && activeView === "grid") bindPreview(card, thumb, file.url);
   const title = node("strong", "work-title", entry.title);
   title.title = entry.title;
+  const matrix = buildWorkMatrix(entry);
   const complete = isComplete(entry);
   const meta = node("span", "work-caption");
   const state = boardState(entry);
@@ -361,7 +418,7 @@ function workCard(entry) {
     label.title = accounts.map((a,i) => names[i] + " · " + displayRecord(a.status)).join("\n");
     meta.append(label);
   } else if (file) meta.append(node("span","", (file.size / 1048576).toFixed(1) + " MB"));
-  summary.append(thumb, title, meta);
+  summary.append(thumb, title, matrix, meta);
   card.append(summary);
   if (!archiveMode) {
     const actions = node("div", "row-actions");
@@ -376,11 +433,74 @@ function workCard(entry) {
   return card;
 }
 
+function earliestSchedule(entry) {
+  let min = Infinity;
+  for (const a of entry.accounts || []) {
+    const m = (a.status || "").match(/\d{4}-\d\d-\d\d \d\d:\d\d/);
+    if (m && a.status.includes("已排期")) {
+      const ms = Date.parse(m[0].replace(" ", "T") + "+08:00");
+      if (Number.isFinite(ms) && ms < min) min = ms;
+    }
+  }
+  return min;
+}
+
+function sortEntries(list) {
+  const mode = byId("sort-select")?.value || "default";
+  if (mode === "default") return list;
+  const copy = [...list];
+  if (mode === "schedule") copy.sort((a, b) => earliestSchedule(a) - earliestSchedule(b) || (b.modified || 0) - (a.modified || 0));
+  else if (mode === "modified") copy.sort((a, b) => (b.modified || 0) - (a.modified || 0));
+  else if (mode === "title") copy.sort((a, b) => (a.title || "").localeCompare(b.title || "", "zh-CN"));
+  return copy;
+}
+
+function renderOverdueBar() {
+  const bar = byId("overdue-bar");
+  if (!bar) return;
+  const overdue = snapshot?.overdue || [];
+  if (!overdue.length || archiveMode) {
+    bar.hidden = true;
+    if (!overdue.length) overdueOnly = false;
+    return;
+  }
+  bar.hidden = false;
+  const uniqueWorks = new Set(overdue.map(o => o.id)).size;
+  const msg = node("span", "", `检测到 ${uniqueWorks} 部作品（共 ${overdue.length} 个账号排期）已过设定发布时间点，仍在「发布中」待确认`);
+  const actions = node("div", "overdue-bar-actions");
+  const filterBtn = control(overdueOnly ? "显示全部作品" : "仅看逾期作品", "mini-chip", () => {
+    overdueOnly = !overdueOnly;
+    if (overdueOnly && (activeView === "schedule" || activeView === "analytics")) setView("grid");
+    renderQueue();
+  });
+  const settleBtn = control("一键确认已发布并归档", "button", async () => {
+    const previewList = overdue.slice(0, 6).map(o => `· ${o.title}（${o.account} · ${o.at}）`).join("\n");
+    const extra = overdue.length > 6 ? `\n另有 ${overdue.length - 6} 项…` : "";
+    if (!window.confirm(`确认以下已过排期时间的记录已在平台正常发出？\n\n${previewList}${extra}\n\n确认后将更新台账为「已发布」，若该作品所有目标平台均已发布则自动移入「已经发布」。`)) return;
+    settleBtn.disabled = true;
+    try {
+      const res = await postWorkbench("/api/entry/settle-overdue", { autoArchive: true });
+      overdueOnly = false;
+      await refresh();
+      renderQueue();
+      showLoginNotice(`已确认 ${res.settled || 0} 项到期排期，自动归档 ${(res.archivedEntries || []).length} 部作品`);
+    } catch (err) {
+      showLoginNotice(friendlyError(err));
+    } finally {
+      settleBtn.disabled = false;
+    }
+  });
+  actions.append(filterBtn, settleBtn);
+  bar.replaceChildren(msg, actions);
+}
+
 function renderQueue() {
   if (!snapshot) return;
   stopPreview();
+  renderOverdueBar();
   const query = byId("search").value.trim().toLowerCase();
   const matching = snapshot.entries.filter(entry => {
+    if (overdueOnly && !(entry.overdueAccounts || []).length) return false;
     if (archiveMode && !canArchive(entry)) return false;
     if (batchMode && !batchTargets(entry).some(t=>!batchFilter.value || t.id===batchFilter.value)) return false;
     const state = boardState(entry);
@@ -391,7 +511,7 @@ function renderQueue() {
     return !query || fields.some(text=>text?.toLowerCase().includes(query));
   });
   renderFilters(matching.map(entry=>boardState(entry)));
-  visibleEntries=matching.filter(entry=>activeState==="全部" || boardState(entry)===activeState);
+  visibleEntries=sortEntries(matching.filter(entry=>activeState==="全部" || boardState(entry)===activeState));
   const eligible = new Set(visibleEntries.filter(canArchive).map(entry => entry.id));
   for (const id of archiveIds) if (!eligible.has(id)) archiveIds.delete(id);
   byId("archive-start").hidden = archiveMode || batchRunning || !eligible.size || !snapshot.requiredCovers;
@@ -400,9 +520,22 @@ function renderQueue() {
   renderAutoPlan();
   byId("archive-bar").hidden = !archiveMode;
   byId("work-count").textContent = visibleEntries.length + " 条";
-  byId("works").replaceChildren(...(visibleEntries.length ? visibleEntries.map(workCard) : [
-    node("div","empty",query ? "没有匹配的作品" : batchMode ? "暂无可排期作品，请检查发布范围、文案及素材" : "暂无作品")
-  ]));
+  const worksEl = byId("works");
+  const schedEl = byId("schedule-board");
+  const anaEl = byId("analytics-board");
+  worksEl.dataset.layout = activeView === "table" ? "table" : "grid";
+  worksEl.hidden = activeView === "schedule" || activeView === "analytics";
+  schedEl.hidden = activeView !== "schedule";
+  anaEl.hidden = activeView !== "analytics";
+  if (activeView === "schedule") {
+    renderScheduleMatrix();
+  } else if (activeView === "analytics") {
+    renderAnalyticsBoard();
+  } else {
+    worksEl.replaceChildren(...(visibleEntries.length ? visibleEntries.map(workCard) : [
+      node("div","empty",query ? "没有匹配的作品" : batchMode ? "暂无可排期作品，请检查发布范围、文案及素材" : "暂无作品")
+    ]));
+  }
   if (archiveMode) updateArchiveBar();
 }
 
@@ -496,10 +629,50 @@ function taskMessage(run) {
   return /上传中|已确认浏览器选中|注入成片/.test(log) ? "正在上传并核对作品…" : "正在检查账号和素材…";
 }
 
+const RUN_STAGE_LABELS = ["素材预检", "身份查重", "视频上传", "封面设置", "声明定时", "回执核验"];
+function detectRunStageIndex(run) {
+  const log = run?.logTail || "";
+  if (run?.status === "completed") return 6;
+  if (/点击发表|正在点击「发布」|RESULT_JSON|RESULT:|作品管理核验/.test(log)) return 5;
+  if (/声明原创|自主声明|内容由AI生成|微信定时发表|正在设置定时发布/.test(log)) return 4;
+  if (/封面3:4|正在导入 3:4|正在导入 4:3|竖封面|横封面/.test(log)) return 3;
+  if (/正在注入成片|已确认浏览器选中|等待上传|正在上传|可编辑 ·|视频成片上传完成/.test(log)) return 2;
+  if (/目标账号身份已确认|作品管理查重|候选标签页|打开发表页前账号复核/.test(log)) return 1;
+  return 0;
+}
+function buildRunStepper(run) {
+  if (!run || !["publish", "douyin-publish"].includes(run.action)) return null;
+  const idx = detectRunStageIndex(run);
+  const failed = run.status === "failed" || run.status === "cancelled";
+  const rail = node("div", "run-stepper");
+  RUN_STAGE_LABELS.forEach((name, i) => {
+    const step = node("div", "run-step");
+    const badge = node("b", "", i < idx ? "✓" : String(i + 1));
+    step.dataset.state = i < idx ? "done" : i === idx ? (failed ? "failed" : "active") : "pending";
+    step.append(badge, node("span", "", name));
+    rail.append(step);
+  });
+  return rail;
+}
+
+function renderEnvPill() {
+  const el = byId("env-status");
+  if (!el || !workbench) return;
+  const dyReady = Boolean(workbench.douyin?.ready);
+  const wxReady = Boolean(workbench.desktopReady || workbench.bridgeReady);
+  const dyCount = workbench.douyin?.accounts?.length || 0;
+  const wxCount = workbench.accounts?.length || 0;
+  el.hidden = false;
+  el.dataset.warn = String(!(dyReady && (wxReady || !wxCount)));
+  byId("env-status-text").textContent = (dyReady && wxReady ? "双端就绪" : dyReady ? "抖音就绪 · 桥接离线" : "环境待检")
+    + ` · ${dyCount + wxCount} 账号`;
+}
+
 function renderWorkbenchBanner() {
+  renderEnvPill();
   const run = workbench?.activeRun;
   const banner = byId("wb-banner");
-  const relevant = run && ["publish","douyin-publish","douyin-login","wechat-switch"].includes(run.action);
+  const relevant = run && ["publish","douyin-publish","douyin-login","wechat-switch","collect"].includes(run.action);
   const running = run?.status === "running";
   byId("batch-start").disabled = sending || running || batchRunning;
   renderAutoPlan();
@@ -518,20 +691,27 @@ function renderWorkbenchBanner() {
   if (run.action === "douyin-login" && !running && loginNotice.dataset.runId === run.id) loginNotice.hidden = true;
   banner.dataset.failed = String(run.status === "failed");
   const entry = snapshot?.entries.find(e => e.id===run.entryId || e.name===run.entryId?.split("/")[1]);
-  banner.replaceChildren(node("span","",[entry?.title,run.account,taskMessage(run)].filter(Boolean).join(" · ")));
+  const topRow = node("div", "wb-banner-top");
+  const summaryText = run.action === "collect"
+    ? (running ? "正在采集视频号播放与互动数据，请保持窗口打开…" : run.status === "completed" ? "视频号复盘数据采集完成" : "数据采集未完成，请核对微信登录状态")
+    : [entry?.title,run.account,taskMessage(run)].filter(Boolean).join(" · ");
+  topRow.append(node("span","",summaryText));
   if (run.status==="failed" && (run.action==="wechat-switch" ||
       (run.action==="publish" && /登录\/选号失败|视频号换号未确认|未找到唯一可选的目标账号/.test(run.logTail||""))) &&
       workbench.accounts?.includes(run.account)) {
-    banner.append(control("切换账号","button",()=>switchWechat(run.account)));
+    topRow.append(control("切换账号","button",()=>switchWechat(run.account)));
   }
-  if (!running) banner.append(control("关闭","text-button",()=>{hiddenRun=run.id;banner.hidden=true;}));
-  else if (run.canCancel) banner.append(control("停止","text-button",async()=>{
+  if (!running) topRow.append(control("关闭","text-button",()=>{hiddenRun=run.id;banner.hidden=true;}));
+  else if (run.canCancel) topRow.append(control("停止","text-button",async()=>{
     if (!window.confirm("停止当前任务？已经提交的内容不会撤回。")) return;
     try {
       await postWorkbench("/api/run/cancel",{});
       await fetchWorkbenchStatus();
     } catch { alert("暂时无法停止，请检查平台上的任务进度。"); }
   }));
+  const stepper = buildRunStepper(run);
+  banner.classList.toggle("has-stepper", Boolean(stepper));
+  banner.replaceChildren(topRow, ...(stepper ? [stepper] : []));
 }
 
 async function fetchWorkbenchStatus() {
@@ -986,41 +1166,73 @@ function buildRecords(entry) {
   return records;
 }
 
+async function uploadCoverBlob(entry, slot, blob, statusEl, overwrite = false) {
+  const params = new URLSearchParams({ entryId: entry.id, slot });
+  if (overwrite) params.set("overwrite", "1");
+  if (statusEl) statusEl.textContent = "正在校验比例…";
+  const resp = await fetch("/api/entry/cover?" + params, {
+    method: "POST",
+    headers: { "Content-Type": blob.type || "image/png" },
+    body: blob,
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(data.error || "封面导入失败");
+  if (statusEl) statusEl.textContent = "已更新 " + data.name;
+  await refresh();
+  const updated = snapshot.entries.find(e => e.id === entry.id);
+  if (updated && activeDetailEntryId === entry.id && byId("details").open) showDetails(updated);
+}
+
 function coverSlot(entry, slot, label) {
   const item = entry["cover" + slot];
   const card = node("div", "cover-slot");
-  card.append(node("strong", "", label));
+  const head = node("div", "cover-slot-head");
+  head.append(node("strong", "", label));
+
+  const picker = node("input");
+  picker.type = "file";
+  picker.accept = "image/jpeg,image/png";
+  picker.hidden = true;
+
   if (item) {
+    const meta = node("small", "", item.width + " × " + item.height);
+    if (entry.directory) {
+      const replaceBtn = control("替换", "mini-chip", () => picker.click());
+      picker.onchange = async () => {
+        const file = picker.files[0];
+        if (!file) return;
+        replaceBtn.disabled = true;
+        try {
+          await uploadCoverBlob(entry, slot, file, meta, true);
+        } catch (err) {
+          meta.textContent = friendlyError(err);
+        } finally {
+          picker.value = "";
+          replaceBtn.disabled = false;
+        }
+      };
+      head.append(replaceBtn);
+    }
     const image = node("img");
-    image.src = item.url;
+    const sep = item.url.includes("?") ? "&" : "?";
+    image.src = item.sha256 ? item.url + sep + "v=" + encodeURIComponent(item.sha256.slice(0, 8)) : item.url;
     image.alt = entry.title + " · " + label;
-    card.append(image, node("small", "", item.width + " × " + item.height));
+    card.append(head, image, meta, picker);
     return card;
   }
+  card.append(head);
   const optional = slot === "43" && !entry.missing.includes(label);
   const hint = optional ? node("small", "muted", "选填")
     : node("small", "needs-cover", "待补齐 · JPG / PNG");
   card.append(hint);
   if (!entry.directory) return card;
-  const picker = node("input");
-  picker.type = "file";
-  picker.accept = "image/jpeg,image/png";
-  picker.hidden = true;
   const button = control(slot === "34" ? "导入竖封面" : "导入横封面", "button", () => picker.click());
   picker.onchange = async () => {
     const file = picker.files[0];
     if (!file) return;
     button.disabled = true;
-    hint.textContent = "正在校验比例…";
     try {
-      const params = new URLSearchParams({entryId:entry.id, slot});
-      const resp = await fetch("/api/entry/cover?" + params, {method:"POST", body:file});
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || "封面导入失败");
-      hint.textContent = "已导入 " + data.name;
-      await refresh();
-      const updated = snapshot.entries.find(e => e.id === entry.id);
-      if (updated && activeDetailEntryId === entry.id && byId("details").open) showDetails(updated);
+      await uploadCoverBlob(entry, slot, file, hint, false);
     } catch (error) {
       hint.textContent = friendlyError(error);
     } finally {
@@ -1031,6 +1243,159 @@ function coverSlot(entry, slot, label) {
   button.prepend(icon("upload"));
   card.append(button, picker);
   return card;
+}
+
+async function captureVideoFrameToCover(videoEl, entry, slot, statusEl) {
+  const vw = videoEl.videoWidth, vh = videoEl.videoHeight;
+  if (!vw || !vh) {
+    statusEl.textContent = "请先播放或加载视频画面后再截帧";
+    return;
+  }
+  const targetW = slot === "34" ? 1080 : 1440;
+  const targetH = slot === "34" ? 1440 : 1080;
+  const targetRatio = targetW / targetH;
+  const srcRatio = vw / vh;
+  let sx = 0, sy = 0, sw = vw, sh = vh;
+  if (srcRatio > targetRatio) {
+    sw = Math.round(vh * targetRatio);
+    sx = Math.round((vw - sw) / 2);
+  } else {
+    sh = Math.round(vw / targetRatio);
+    sy = Math.round((vh - sh) / 2);
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, targetW, targetH);
+  const blob = await new Promise(res => canvas.toBlob(res, "image/png"));
+  if (!blob) throw new Error("无法生成截帧图片");
+  await uploadCoverBlob(entry, slot, blob, statusEl, true);
+}
+
+function buildCopySection(entry) {
+  const parsed = entry.parsedCopy || {};
+  const copy = node("div", "copy");
+
+  function renderReadView() {
+    copy.replaceChildren();
+    const titleStr = parsed.title || entry.title || "";
+    const bodyStr = parsed.body || "";
+    const head = node("div", "copy-head");
+    head.append(node("span", "", `标题 ${Array.from(titleStr).length} 字 · 正文 ${Array.from(bodyStr).length} 字 · ${(parsed.tags || []).length} 话题`));
+    if (entry.directory) {
+      head.append(control("编辑文案", "mini-chip", renderEditView));
+    }
+    copy.append(head);
+    if (parsed.title && parsed.title !== entry.title) copy.append(node("strong", "", parsed.title));
+    if (parsed.body) copy.append(node("p", "", parsed.body));
+    if (parsed.tagsText) copy.append(node("p", "tags", parsed.tagsText));
+    if (parsed.warnings?.length) copy.append(node("p", "warning", parsed.warnings.join(" · ")));
+  }
+
+  function renderEditView() {
+    copy.replaceChildren();
+    const form = node("div", "copy-editor");
+    const tInput = node("input");
+    tInput.type = "text";
+    tInput.maxLength = 29;
+    tInput.value = parsed.title || entry.title || "";
+    const tCount = node("small", "char-counter");
+
+    const sInput = node("input");
+    sInput.type = "text";
+    sInput.maxLength = 16;
+    sInput.placeholder = "选填，8–16 字";
+    sInput.value = parsed.shortTitle || "";
+
+    const bInput = node("textarea");
+    bInput.rows = 3;
+    bInput.value = parsed.body || "";
+    const bCount = node("small", "char-counter");
+
+    const tagInput = node("input");
+    tagInput.type = "text";
+    tagInput.placeholder = "#车型 #3Q #汽车知识 #机械原理 #硬核科普";
+    tagInput.value = parsed.tagsText || "";
+
+    const cInput = node("input");
+    cInput.type = "text";
+    cInput.placeholder = "选填：评论区互动问题";
+    cInput.value = parsed.comment || "";
+
+    const updateCounts = () => {
+      const tl = Array.from(tInput.value.trim()).length;
+      tCount.textContent = `${tl} 字（推荐 8–16，上限 29）`;
+      tCount.dataset.over = String(tl === 0 || tl > 29);
+      const bl = Array.from(bInput.value.trim()).length;
+      bCount.textContent = `${bl} 字（推荐 ≤55）`;
+      bCount.dataset.over = String(bl === 0);
+    };
+    tInput.oninput = bInput.oninput = updateCounts;
+    updateCounts();
+
+    const makeRowField = (labelTxt, rightEl, inputEl) => {
+      const lbl = node("label", "field");
+      const row = node("span", "field-row");
+      row.append(node("span", "", labelTxt), rightEl);
+      lbl.append(row, inputEl);
+      return lbl;
+    };
+    const chipWrap = node("span", "chip-group");
+    for (const tag of ["#3Q", "#3Q智能"]) {
+      chipWrap.append(control("+ " + tag, "mini-chip", () => {
+        const cur = tagInput.value.trim();
+        const toks = cur ? cur.split(/\s+/) : [];
+        if (!toks.some(x => x.toLowerCase() === tag.toLowerCase())) {
+          tagInput.value = cur ? cur + " " + tag : tag;
+        }
+        tagInput.focus();
+      }));
+    }
+
+    const msg = node("span", "feedback");
+    const actions = node("div", "copy-editor-actions");
+    const cancelBtn = control("取消", "text-button", renderReadView);
+    const saveBtn = control("保存文案", "button primary", async () => {
+      saveBtn.disabled = true;
+      msg.textContent = "正在保存…";
+      try {
+        await postWorkbench("/api/entry/copy", {
+          entryId: entry.id,
+          title: tInput.value.trim(),
+          shortTitle: sInput.value.trim(),
+          body: bInput.value.trim(),
+          tags: tagInput.value.trim(),
+          comment: cInput.value.trim(),
+        });
+        await refresh();
+        renderQueue();
+        const updated = snapshot.entries.find(e => e.id === entry.id);
+        if (updated && activeDetailEntryId === entry.id) showDetails(updated);
+      } catch (err) {
+        msg.textContent = friendlyError(err);
+        msg.dataset.error = "true";
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+    actions.append(msg, cancelBtn, saveBtn);
+    form.append(
+      makeRowField("发布标题", tCount, tInput),
+      field("视频号短标题", sInput),
+      makeRowField("简介正文", bCount, bInput),
+      makeRowField("话题标签", chipWrap, tagInput),
+      field("评论区问题", cInput),
+      actions
+    );
+    copy.append(form);
+    tInput.focus();
+  }
+
+  if (parsed.body || parsed.title || parsed.tagsText || parsed.warnings?.length || entry.directory) {
+    renderReadView();
+  }
+  return copy;
 }
 
 function updateDetailState(entry,platform) {
@@ -1086,7 +1451,18 @@ function showDetails(entry, tab = "media") {
       const video = node("video");
       video.controls = video.playsInline = true;
       video.src = file.url;
-      frame.replaceChildren(video);
+      const capStatus = node("small", "muted", "");
+      const capBar = node("div", "frame-capture-bar");
+      if (entry.directory) {
+        for (const [slot, text] of [["34", "截取当前帧 → 3:4 竖封"], ["43", "截取当前帧 → 4:3 横封"]]) {
+          capBar.append(control(text, "mini-chip", async () => {
+            try { await captureVideoFrameToCover(video, entry, slot, capStatus); }
+            catch (err) { capStatus.textContent = friendlyError(err); }
+          }));
+        }
+        capBar.append(capStatus);
+      }
+      frame.replaceChildren(video, ...(entry.directory ? [capBar] : []));
       video.play().catch(() => {});
     });
     play.append(icon("library"), node("span","",file.name), node("small","",(file.size / 1048576).toFixed(1) + " MB"));
@@ -1096,14 +1472,17 @@ function showDetails(entry, tab = "media") {
   const missingFiles = entry.missing.filter(s => !s.includes("封面"));
   if (missingFiles.length) media.append(node("p","cover-warning","待补齐 · " + missingFiles.join("、")));
 
-  const parsed = entry.parsedCopy || {};
-  const copy = node("div","copy");
-  if (parsed.title && parsed.title!==entry.title) copy.append(node("strong","",parsed.title));
-  if (parsed.body) copy.append(node("p","",parsed.body));
-  if (parsed.tagsText) copy.append(node("p","tags",parsed.tagsText));
-  if (parsed.warnings?.length) copy.append(node("p","warning",parsed.warnings.join(" · ")));
+  const copy = buildCopySection(entry);
   if (copy.children.length) media.append(copy);
   if (entry.directory) media.append(buildRecords(entry));
+  const idxInView = visibleEntries.findIndex(e => e.id === entry.id);
+  const prevBtn = byId("detail-prev"), nextBtn = byId("detail-next");
+  if (prevBtn && nextBtn) {
+    prevBtn.disabled = idxInView <= 0;
+    nextBtn.disabled = idxInView < 0 || idxInView >= visibleEntries.length - 1;
+    prevBtn.onclick = () => { if (idxInView > 0) showDetails(visibleEntries[idxInView - 1], nav.querySelector("[aria-pressed=true]")?.dataset.pane || "media"); };
+    nextBtn.onclick = () => { if (idxInView >= 0 && idxInView < visibleEntries.length - 1) showDetails(visibleEntries[idxInView + 1], nav.querySelector("[aria-pressed=true]")?.dataset.pane || "media"); };
+  }
   const publish = buildPublishSection(entry);
   const panes = {media,publish};
   const labels = {media:"管理",publish:"发布"};
@@ -1141,7 +1520,7 @@ async function refresh() {
     const data = await response.json();
     if (!data.requiredCovers || data.requiredCovers.includes("43") || !data.wechatSwitch) {
       const link=node("a","text-button","打开新版工作台");
-      link.href="http://127.0.0.1:38180/#overview";
+      link.href=location.origin+"/#overview";
       issues.replaceChildren(link);
       issues.hidden=false;
       loginButton.hidden=true;
@@ -1723,8 +2102,9 @@ async function runScheduledItem({entry,target,schedule},keepWechatOpen) {
   }
   throw new Error("等待发布结果超时，请先核对平台记录。");
 }
-async function startBatch(rows) {
+async function startBatch(rows, { skipOnError = false } = {}) {
   let done=0, problem="";
+  const failedItems=[];
   batchDialog.close();
   toggleArchive(false);
   batchRunning=true;
@@ -1733,33 +2113,55 @@ async function startBatch(rows) {
   renderQueue();
   renderWorkbenchBanner();
   try {
-    for (const row of rows) {
+    for (let idx=0; idx<rows.length; idx++) {
       if (batchPause) break;
-      batchProgress("正在核对第 "+(done+1)+" / "+rows.length+" 条的账号和时间…");
-      await checkBatch(rows.slice(done));
-      if (batchPause) break;
-      const label=row.target.label+" · "+row.entry.title+" · "+row.schedule;
-      batchProgress((done+1)+" / "+rows.length+"　"+label+"，请保持工作台打开");
-      sessionStorage.setItem(batchMarker,label);
-      // 同批可能穿插抖音作品，最后一条视频号任务才收起窗口。
-      const saved=await runScheduledItem(row,rows.slice(done+1).some(next=>!next.target.dy));
-      sessionStorage.removeItem(batchMarker);
-      done++;
-      // 仅接受本次已确认回执导致的目录迁移，后续平台仍须按最初素材和目标重新校验。
-      for (const next of rows.slice(done)) {
-        if (next.entry.id!==row.entry.id || saved.id===row.entry.id) continue;
-        if (row.entry.state!=="待发布" || saved.state!=="发布中" || saved.id!=="发布中/"+batchName(row.entry) ||
-            batchSignature(saved)!==batchSignature(row.entry)) throw new Error("作品目录或素材发生意外变化，请核对后继续。");
-        next.entry={...next.entry,id:saved.id,state:saved.state};
+      const row=rows[idx];
+      batchProgress("正在核对第 "+(idx+1)+" / "+rows.length+" 条的账号和时间…");
+      try {
+        await checkBatch(rows.slice(idx));
+        if (batchPause) break;
+        const label=row.target.label+" · "+row.entry.title+" · "+row.schedule;
+        batchProgress((idx+1)+" / "+rows.length+"　"+label+"，请保持工作台打开");
+        sessionStorage.setItem(batchMarker,label);
+        // 同批可能穿插抖音作品，最后一条视频号任务才收起窗口。
+        const saved=await runScheduledItem(row,rows.slice(idx+1).some(next=>!next.target.dy));
+        sessionStorage.removeItem(batchMarker);
+        done++;
+        // 仅接受本次已确认回执导致的目录迁移，后续平台仍须按最初素材和目标重新校验。
+        for (const next of rows.slice(idx+1)) {
+          if (next.entry.id!==row.entry.id || saved.id===row.entry.id) continue;
+          if (row.entry.state!=="待发布" || saved.state!=="发布中" || saved.id!=="发布中/"+batchName(row.entry) ||
+              batchSignature(saved)!==batchSignature(row.entry)) throw new Error("作品目录或素材发生意外变化，请核对后继续。");
+          next.entry={...next.entry,id:saved.id,state:saved.state};
+        }
+      } catch (rowErr) {
+        sessionStorage.removeItem(batchMarker);
+        const msg=(row.entry.title || "")+" · "+(rowErr.name==="Error"?rowErr.message:"连接中断，请核对平台记录后再操作。");
+        if (!skipOnError || /请核对账号并重新登录|已有任务运行中/.test(msg)) {
+          problem=msg;
+          break;
+        }
+        failedItems.push({row,msg});
       }
     }
-  } catch (err) {
-    problem=(rows[done]?.entry.title || "")+" · "+(err.name==="Error"?err.message:"连接中断，请核对平台记录后再操作。");
   } finally {
     batchRunning=false;
     byId("works").inert=false;
+    if (failedItems.length && !problem) {
+      problem=`跳过失败 ${failedItems.length} 条（${failedItems[0].msg}）`;
+    }
     const left=rows.length-done;
-    batchProgress("已确认排期 "+done+" / "+rows.length+" 条"+(left?"，后续已停止。"+problem:"。平台将在指定时间发布。"),!!problem);
+    batchProgress("已确认排期 "+done+" / "+rows.length+" 条"+(left?"，"+(skipOnError && failedItems.length?"部分条目未完成。":"后续已停止。")+problem:"。平台将在指定时间发布。"),!!problem);
+    if (failedItems.length) {
+      const retryBtn = control(`重试失败项（${failedItems.length}）`, "mini-chip", () => {
+        toggleArchive(true, true);
+        archiveIds.clear();
+        for (const f of failedItems) archiveIds.add(f.row.entry.id);
+        renderQueue();
+        openBatchPlan();
+      });
+      batchResult.insertBefore(retryBtn, batchResult.lastElementChild);
+    }
     sessionStorage.removeItem(batchMarker);
     await refresh();
     renderQueue();
@@ -1787,11 +2189,12 @@ autoButton.onclick=async()=>{
 batchConfirm.onclick=async()=>{
   if (batchConfirm.disabled || batchRunning || !batchRows.length) return;
   const rows=[...batchRows];
+  const skipOnError=Boolean(byId("batch-skip-error")?.checked);
   batchConfirm.disabled=true;
   try {
     await navigator.locks.request("publishing-workbench-queue",{ifAvailable:true},async lock=>{
       if (!lock) return batchHint("另一个工作台页面正在批量发布。",true);
-      await startBatch(rows);
+      await startBatch(rows,{skipOnError});
     });
   } catch {
     batchHint("浏览器无法锁定发布队列，请在本地 Chrome 中重试。",true);
@@ -2119,6 +2522,226 @@ byId("archive-all").onchange = event => {
   }
   updateArchiveBar();
 };
+// === 视图切换、14天排期日历矩阵、内嵌数据复盘与主题快捷键 ===
+function applyTheme(theme) {
+  const next = theme === "dark" ? "dark" : "light";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("workbench.theme", next); } catch {}
+}
+try {
+  const savedTheme = localStorage.getItem("workbench.theme");
+  if (savedTheme === "dark") document.documentElement.dataset.theme = "dark";
+} catch {}
+byId("theme-toggle")?.addEventListener("click", () => {
+  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+});
+
+function setView(view) {
+  activeView = view;
+  for (const btn of byId("view-switch")?.querySelectorAll("button") || []) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.view === view));
+  }
+  if ((view === "schedule" || view === "analytics") && archiveMode) toggleArchive(false);
+  else renderQueue();
+}
+for (const btn of byId("view-switch")?.querySelectorAll("button") || []) {
+  btn.addEventListener("click", () => setView(btn.dataset.view));
+}
+byId("sort-select")?.addEventListener("change", renderQueue);
+
+const WEEKDAY_NAMES = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+function renderScheduleMatrix() {
+  const board = byId("schedule-board");
+  if (!board || !snapshot) return;
+  const nowMs = Date.parse(snapshot.now) || Date.now();
+  const todayStr = batchClock(nowMs).slice(0, 10);
+
+  // 收集所有活跃账号列
+  const dyCols = [...new Set(snapshot.entries.flatMap(e => (e.accounts || []).map(a => a.name).filter(n => n.startsWith("抖音"))))];
+  const wxNames = new Set(workbench?.accounts || []);
+  for (const e of snapshot.entries) {
+    for (const a of e.accounts || []) {
+      if (a.name !== "微信视频号") continue;
+      const m = (a.status || "").match(/^(.+?)\s+(?:已排期|已发布|已发表|未提交|待核验)/);
+      if (m && !/不发布|未登记/.test(m[1])) wxNames.add(m[1]);
+    }
+  }
+  const columns = [
+    ...dyCols.map(name => ({ key: name, label: name, dy: true })),
+    ...(wxNames.size ? [...wxNames].map(name => ({ key: "wx:" + name, label: "视频号 · " + name, wxName: name, dy: false }))
+      : [{ key: "wx:", label: "微信视频号", wxName: "", dy: false }]),
+  ];
+
+  // 收集所有排期与当日已发布记录
+  const eventsByCell = new Map();
+  const overdueDates = new Set();
+  const overdueLookup = new Set((snapshot.overdue || []).map(o => o.id + "|" + o.account));
+  for (const entry of snapshot.entries) {
+    for (const acct of entry.accounts || []) {
+      const st = acct.status || "";
+      if (/不发布|未登记/.test(st)) continue;
+      const m = st.match(/(\d{4}-\d\d-\d\d) (\d\d:\d\d)/);
+      if (!m || !/已排期|已发布|已发表|待核验/.test(st)) continue;
+      const [, dateStr, hm] = m;
+      let colKey = acct.name;
+      if (acct.name === "微信视频号") {
+        const prefix = st.match(/^(.+?)\s+(?:已排期|已发布|已发表|待核验)/)?.[1] || entry.suggestedWechat || "";
+        colKey = columns.some(c => c.key === "wx:" + prefix) ? "wx:" + prefix : (columns.find(c => !c.dy)?.key || "wx:");
+      }
+      const isOverdue = overdueLookup.has(entry.id + "|" + acct.name);
+      if (isOverdue && dateStr < todayStr) overdueDates.add(dateStr);
+      const cellKey = dateStr + "|" + colKey;
+      if (!eventsByCell.has(cellKey)) eventsByCell.set(cellKey, []);
+      eventsByCell.get(cellKey).push({
+        entry,
+        hm,
+        done: /已发布|已发表/.test(st) && !st.includes("待核验"),
+        overdue: isOverdue,
+        raw: st,
+      });
+    }
+  }
+
+  const dates = [...overdueDates].sort();
+  const startDayMs = batchMillis(todayStr + " 00:00");
+  for (let d = 0; d < 14; d++) {
+    dates.push(batchClock(startDayMs + d * batchDay).slice(0, 10));
+  }
+
+  const toolbar = node("div", "sched-toolbar");
+  const summary = node("strong", "", `排期日历矩阵 · 未来 14 天（默认档期 ${activeBatchTimes().join(" / ")}）`);
+  const legend = node("div", "sched-legend");
+  legend.append(
+    node("span", "", "🔵 已排期"),
+    node("span", "", "🟢 已发布"),
+    node("span", "", "🟠 已过点待确认"),
+    control("打开批量排期", "button", () => byId("batch-start")?.click())
+  );
+  toolbar.append(summary, legend);
+
+  const wrap = node("div", "sched-grid-wrap");
+  const table = node("table", "sched-table");
+  const thead = node("thead"), headRow = node("tr");
+  headRow.append(node("th", "sched-day-cell", "日期（北京时间）"), ...columns.map(c => node("th", "", c.label)));
+  thead.append(headRow);
+
+  const tbody = node("tbody");
+  for (const dateStr of dates) {
+    const tr = node("tr");
+    if (dateStr === todayStr) tr.className = "sched-day-today";
+    const dt = new Date(dateStr + "T00:00:00+08:00");
+    const wk = WEEKDAY_NAMES[dt.getUTCDay()] || "";
+    const dayCell = node("td", "sched-day-cell", dateStr.slice(5));
+    dayCell.append(node("small", "", dateStr === todayStr ? `今天 · ${wk}` : dateStr < todayStr ? `逾期未核 · ${wk}` : wk));
+    tr.append(dayCell);
+
+    for (const col of columns) {
+      const td = node("td");
+      const list = node("div", "sched-slot-list");
+      const items = (eventsByCell.get(dateStr + "|" + col.key) || []).sort((a, b) => a.hm.localeCompare(b.hm));
+      for (const item of items) {
+        const card = control("", "sched-card", () => showDetails(item.entry));
+        card.dataset.done = String(item.done);
+        card.dataset.overdue = String(item.overdue);
+        card.title = `${item.entry.title}\n${item.raw}`;
+        const top = node("span", "sched-card-top");
+        top.append(node("span", "", item.hm), node("span", "", item.overdue ? "已到点" : item.done ? "已发" : "已排期"));
+        card.append(top, node("span", "sched-card-title", item.entry.title));
+        list.append(card);
+      }
+      if (dateStr >= todayStr && items.length < 3) {
+        const candidate = snapshot.entries.find(e => e.state !== "已经发布" && e.ready && (col.dy
+          ? e.accounts.some(a => a.name === col.label && /未提交/.test(a.status))
+          : e.accounts.some(a => a.name === "微信视频号" && /未提交/.test(a.status) && (!e.suggestedWechat || e.suggestedWechat === col.wxName))));
+        if (candidate) {
+          const addBtn = control("+ 排入待发", "sched-empty-btn", () => showDetails(candidate, "publish"));
+          addBtn.title = `排入推荐待发作品：${candidate.title}`;
+          list.append(addBtn);
+        }
+      }
+      td.append(list);
+      tr.append(td);
+    }
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  wrap.append(table);
+  board.replaceChildren(toolbar, wrap);
+}
+
+async function renderAnalyticsBoard(forceReload = false) {
+  const board = byId("analytics-board");
+  if (!board) return;
+  if (board.childElementCount && !forceReload && analyticsLoaded) return;
+  analyticsLoaded = true;
+  let summary = { installed: false, hasData: false, accountCount: 0, workCount: 0, douyinWorkCount: 0, totalPlays: 0, totalLikes: 0, generatedAt: "" };
+  try {
+    const resp = await fetch("/api/analytics/summary", { cache: "no-store" });
+    if (resp.ok) summary = await resp.json();
+  } catch {}
+
+  const head = node("div", "analytics-head");
+  const titleWrap = node("div");
+  titleWrap.append(
+    node("strong", "", "多账号内容数据复盘中心"),
+    node("p", "muted", summary.generatedAt ? `最近采集更新：${summary.generatedAt}` : "支持本机一键采集微信视频号播放量、完播率与互动表现")
+  );
+  const btnRow = node("div", "overdue-bar-actions");
+  const collectBtn = control("一键采集最新视频号数据", "button primary", async () => {
+    if (sending || workbench?.activeRun?.status === "running") return;
+    collectBtn.disabled = true;
+    try {
+      await postWorkbench("/api/workbench/collect", {});
+      await fetchWorkbenchStatus();
+      showLoginNotice("已启动视频号后台数据采集，完成后点击「刷新复盘」查看最新图表");
+    } catch (err) {
+      showLoginNotice(friendlyError(err));
+    } finally {
+      collectBtn.disabled = false;
+    }
+  });
+  const reloadBtn = control("刷新复盘", "button", () => renderAnalyticsBoard(true));
+  const openTab = node("a", "button", "新窗口全屏查看");
+  openTab.href = "/analytics/";
+  openTab.target = "_blank";
+  openTab.rel = "noopener";
+  btnRow.append(collectBtn, reloadBtn, openTab);
+  head.append(titleWrap, btnRow);
+
+  const kpis = node("div", "analytics-kpis");
+  for (const [label, val] of [
+    ["已采集视频号", summary.accountCount + " 个"],
+    ["视频号复盘作品", summary.workCount + " 条"],
+    ["累计播放量", summary.totalPlays.toLocaleString("zh-CN")],
+    ["累计点赞互动", summary.totalLikes.toLocaleString("zh-CN")],
+  ]) {
+    const card = node("div", "kpi-card");
+    card.append(node("small", "", label), node("strong", "", val));
+    kpis.append(card);
+  }
+
+  if (summary.installed) {
+    const frame = node("iframe", "analytics-frame");
+    frame.src = "/analytics/?t=" + Date.now();
+    frame.title = "多账号数据复盘看板";
+    board.replaceChildren(head, kpis, frame);
+  } else {
+    board.replaceChildren(head, kpis, node("div", "empty", "未检测到 媒体工作台/workspace/可视化看板 目录"));
+  }
+}
+
+document.addEventListener("keydown", event => {
+  const tag = document.activeElement?.tagName || "";
+  const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag) || document.activeElement?.isContentEditable;
+  if (event.key === "/" && !editing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    event.preventDefault();
+    byId("search")?.focus();
+  } else if (event.altKey && byId("details")?.open && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+    event.preventDefault();
+    byId(event.key === "ArrowLeft" ? "detail-prev" : "detail-next")?.click();
+  }
+});
+
 byId("search").addEventListener("input",renderQueue);
 byId("refresh").onclick=()=>{refresh();fetchWorkbenchStatus();};
 byId("close").onclick=()=>byId("details").close();
