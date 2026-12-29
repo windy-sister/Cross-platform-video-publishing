@@ -1,11 +1,10 @@
 {
   "video-style-36-n70-2d": {
-    "provider": "fish",
-    "model": "drama-3",
+    "provider": "moss",
+    "model": "moss-tts-2.0-pro-preview",
     "voice_name": "汽车机械图文解说",
-    "reference_id": "041fa06be79d429d88496bb304d9ded9",
+    "reference_id": "YOUR_MOSS_VOICE_ID",
     "speed": 1.0,
-    "temperature": 0.6,
-    "top_p": 0.72
+    "opening_style": "反差追问版"
   }
 }

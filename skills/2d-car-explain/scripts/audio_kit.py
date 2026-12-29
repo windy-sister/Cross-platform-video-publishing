@@ -1,5 +1,5 @@
 """036 纯二维汽车图文解说音频工具（吸收自 035 声音工程闭环）：
-- speak: Fish drama-3 沉稳工程配音，支持 script.json 的 meta.pronounce 发音隔离字典（只改送 TTS 文本，字幕保留原拼写）
+- speak: MOSS 汽车机械图文解说，支持 --first 试读首句和 meta.pronounce 发音隔离字典
 - track: 先剪气口再直接以实际干声决定全片时长（片尾保留 ≥0.35s 自然余量，不硬插静音垫片），输出 dialogue.wav / track.json / 字幕.srt
 - mix:   长窗平滑闪避（口播段人声稳压 BGM 16–18 dB）+ 短曲 2.5s 等功率交叉淡化循环 + sfx.json 物理微音效 + -16 LUFS / ≤-1.5 dBTP 归一 -> sound.m4a / mix_report.txt
 
@@ -29,7 +29,9 @@ import numpy as np
 
 EXE = imageio_ffmpeg.get_ffmpeg_exe()
 SR = 48000
-DEFAULT_VOICE = "041fa06be79d429d88496bb304d9ded9"
+LEGACY_FISH_VOICE = "041fa06be79d429d88496bb304d9ded9"
+PROFILE = json.loads((Path(__file__).resolve().parents[1] / "references" / "voice-profile.json")
+                     .read_text(encoding="utf-8-sig"))["video-style-36-n70-2d"]
 PUNCT = "，。；？！：、,.;?!:"
 CALM_FIRST = "calm, measured engineering explanation"
 
@@ -76,14 +78,86 @@ def build_drama_prompt(line: dict, pronounce_map: dict[str, str] | None = None) 
     return "".join(parts)
 
 
-def cmd_speak(root: Path, force: set[int]):
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def _voice(meta):
+    provider = meta.get("provider", PROFILE["provider"]).lower()
+    if provider == "fish":
+        return provider, meta.get("model", "drama-3"), meta.get("voice_ref", LEGACY_FISH_VOICE)
+    model = meta.get("model", PROFILE["model"])
+    ref = meta.get("voice_ref") or meta.get("reference_id") or os.getenv("MOSS_VOICE_ID") or PROFILE["reference_id"]
+    if ref == "YOUR_MOSS_VOICE_ID":
+        raise SystemExit("请配置 MOSS_VOICE_ID 或 meta.voice_ref")
+    if provider != "moss" or not model.startswith("moss-") or ref == LEGACY_FISH_VOICE:
+        raise SystemExit("服务、模型或音色不匹配，请核对 meta.provider、model、voice_ref。")
+    if float(meta.get("speed", PROFILE["speed"])) != 1.0:
+        raise SystemExit("036 的 MOSS 配置按原速合成。请核对 speed。")
+    return provider, model, ref
+
+
+def cmd_speak(root: Path, force: set[int], first=False):
+    script = load_script(root)
+    meta = script.get("meta", {})
+    provider, model, ref = _voice(meta)
+    if provider == "fish":
+        if first:
+            raise SystemExit("--first 仅用于 MOSS 试读。")
+        return _speak_fish(root, force)
+    out = root / "voice"
+    out.mkdir(parents=True, exist_ok=True)
+    opener = urllib.request.build_opener(_NoRedirect())
+    lines = script["lines"][:1] if first else script["lines"]
+    todo = []
+    for i, line in enumerate(lines):
+        spoken = (line.get("tts") or line["text"]).replace("|", "").strip()
+        for src, dst in (meta.get("pronounce") or {}).items():
+            spoken = spoken.replace(src, dst)
+        if not spoken or re.search(r"\[[^\]]+\]", spoken):
+            raise SystemExit(f"请核对第 {i} 句，MOSS 输入仅保留朗读文字。")
+        body = json.dumps(dict(voice_id=ref, model=model, input=spoken,
+                               response_format="wav", language="Chinese"), ensure_ascii=False).encode()
+        wav = out / f"{i:02d}.wav"
+        info = wav.with_suffix(".moss.json")
+        record = dict(provider=provider, model=model, voice_id=ref,
+                      request_sha256=hashlib.sha256(body).hexdigest())
+        if wav.exists() and i not in force:
+            cached = json.loads(info.read_text("utf-8")) if info.exists() else {}
+            if cached == dict(record, audio_sha256=hashlib.sha256(wav.read_bytes()).hexdigest()):
+                continue
+            raise SystemExit(f"{wav.name} 的旧干声与请求不匹配，先另存工程再用 --force {i}。")
+        todo.append((i, body, wav, info, record))
+    key = os.getenv("MOSS", "").strip() or os.getenv("MOSS_API_KEY", "").strip()
+    if todo and not key:
+        raise SystemExit("未读取到 MOSS 或 MOSS_API_KEY 环境变量，配音已暂停。")
+    for i, body, wav, info, record in todo:
+        req = urllib.request.Request("https://api.mosi.cn/v1/audio/speech", data=body,
+              headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+        try:
+            with opener.open(req, timeout=120) as r:
+                audio = r.read()
+        except urllib.error.HTTPError as e:
+            raise SystemExit(f"MOSS 第 {i} 句 HTTP {e.code}，未切换音色。") from None
+        except (OSError, ValueError):
+            raise SystemExit(f"MOSS 第 {i} 句请求失败，请核对网络和凭据配置。") from None
+        if len(audio) < 1000 or audio[:4] != b"RIFF" or audio[8:12] != b"WAVE":
+            raise SystemExit(f"MOSS 第 {i} 句返回的 WAV 无效。")
+        record["audio_sha256"] = hashlib.sha256(audio).hexdigest()
+        wav.write_bytes(audio)
+        info.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    print(f"MOSS 完成 {len(todo)} 句，复用 {len(lines)-len(todo)} 句")
+
+
+def _speak_fish(root: Path, force: set[int]):
     key = _resolve_fish_key()
     if not key:
         raise SystemExit("请先在系统环境变量设置 FISH_API_KEY（禁止写进源码或项目文件）")
     S = load_script(root)
     meta = S.get("meta", {})
     pronounce_map = dict(meta.get("pronounce") or {})
-    ref = meta.get("voice_ref", DEFAULT_VOICE)
+    ref = meta.get("voice_ref", LEGACY_FISH_VOICE)
     raw_model = str(meta.get("model", "drama-3")).strip()
     model = "drama-3" if raw_model in ("", "drama", "drama-3") else raw_model
     speed = float(meta.get("speed", 1.0))
@@ -133,13 +207,15 @@ def cmd_speak(root: Path, force: set[int]):
                     raise RuntimeError("Fish 网络请求失败") from None
             time.sleep(2 + attempt * 2)
 
+    if any(out.glob("*.moss.json")):
+        raise SystemExit("该目录已有 MOSS 干声，请为旧版 Fish 工程单独建目录。")
     todo = [(i, l) for i, l in enumerate(S["lines"]) if i in force or not (out / f"{i:02d}.wav").exists()]
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
         done = list(pool.map(one, todo))
     print(f"完成 {len(done)} 句，复用已有干声 {len(S['lines']) - len(done)} 句")
 
 
-def decode_trim(path: Path) -> np.ndarray:
+def decode_trim(path: Path, preserve_pauses=False) -> np.ndarray:
     af = (
         "silenceremove=start_periods=1:start_threshold=-42dB:detection=peak,areverse,"
         "silenceremove=start_periods=1:start_threshold=-42dB:detection=peak,areverse,"
@@ -147,6 +223,8 @@ def decode_trim(path: Path) -> np.ndarray:
     )
     raw = sp.check_output([EXE, "-v", "error", "-i", str(path), "-af", af, "-ar", str(SR), "-ac", "2", "-f", "f32le", "-"])
     arr = np.frombuffer(raw, dtype=np.float32).reshape(-1, 2)
+    if preserve_pauses:
+        return arr
     # 压紧句内超过 0.22s 的多余长气口，保留自然呼吸（遵守 036 先剪气口再以实际干声定时长硬规则）
     win = int(0.01 * SR)
     n_w = len(arr) // win
@@ -193,6 +271,13 @@ def srt_time(t: float) -> str:
 
 def cmd_track(root: Path, fps: int):
     S = load_script(root)
+    meta = S.get("meta", {})
+    provider, model, ref = _voice(meta)
+    shaped = any(line.get("opening_marks") for line in S["lines"])
+    if shaped and meta.get("opening_processed"):
+        raise SystemExit("开场已处理，不能重复添加 opening_marks。")
+    if provider == "moss" and not shaped and not meta.get("opening_processed"):
+        print("提示：当前为原声预听。正式合轨前请按实际开场标注 opening_marks。")
     lead = 0.20
     chunks = [np.zeros((int(lead * SR), 2), np.float32)]
     t = lead
@@ -202,7 +287,15 @@ def cmd_track(root: Path, fps: int):
         src = root / "voice" / f"{i:02d}.wav"
         if not src.exists():
             raise SystemExit(f"缺少干声 {src}，请先运行 speak")
-        a = decode_trim(src)
+        opening = line.get("opening_marks") or []
+        a = decode_trim(src, preserve_pauses=bool(opening or meta.get("opening_processed")))
+        if opening:
+            if __package__:
+                from .opening_voice import shape
+            else:
+                from opening_voice import shape
+            mono = shape(a.mean(axis=1), SR, opening)
+            a = np.repeat(mono[:, None], 2, axis=1)
         dur = len(a) / SR
         st, en = t, t + dur
         beats = [b for b in line["text"].split("|")]
@@ -225,6 +318,7 @@ def cmd_track(root: Path, fps: int):
             "start_sec": round(st, 3),
             "end_sec": round(en, 3),
             "marks_sec": marks,
+            "opening_marks": opening,
         })
         default_pause = 0.40 if i == n_lines - 1 else (0.28 if line["text"].rstrip().endswith(("？", "?")) else 0.20)
         pause = max(0.35, float(line.get("pause", default_pause))) if i == n_lines - 1 else float(line.get("pause", default_pause))
@@ -241,12 +335,12 @@ def cmd_track(root: Path, fps: int):
         wf.setframerate(SR)
         wf.writeframes((full * 32767).astype(np.int16).tobytes())
     dur = len(full) / SR
-    meta = S.get("meta", {})
     track = {
         "fps": fps,
         "total": int(round(dur * fps)),
         "duration_sec": round(dur, 3),
-        "voice": f"Fish {meta.get('model', 'drama-3')} ref={meta.get('voice_ref', DEFAULT_VOICE)}",
+        "voice": f"{provider} {model} ref={ref}",
+        "opening_style": PROFILE["opening_style"] if shaped else ("已处理" if meta.get("opening_processed") else "原声"),
         "lines": lines,
         "cues": cues,
     }
@@ -455,11 +549,12 @@ def main():
     ap.add_argument("cmd", choices=["speak", "track", "mix"])
     ap.add_argument("root")
     ap.add_argument("--force", default="")
+    ap.add_argument("--first", action="store_true", help="仅试读 MOSS 首句")
     ap.add_argument("--fps", type=int, default=24)
     a = ap.parse_args()
     root = Path(a.root)
     if a.cmd == "speak":
-        cmd_speak(root, {int(x) for x in a.force.split(",") if x.strip()})
+        cmd_speak(root, {int(x) for x in a.force.split(",") if x.strip()}, first=a.first)
     elif a.cmd == "track":
         cmd_track(root, a.fps)
     else:
