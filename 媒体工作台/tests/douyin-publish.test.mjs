@@ -4,17 +4,38 @@ import {chromium} from 'playwright-core';
 import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {MANAGE_URL,UPLOAD_URL,checkDuplicate,checkAccount,fillCopy,appendTopics,verifyCopy,verifyForm,submitButton,videoInput,setLocalVideoFile} from '../../.panel/douyin_publish.mjs';
+import {MANAGE_URL,UPLOAD_URL,assertCreatorReady,verifyCreatorName,checkDuplicate,checkAccount,fillCopy,appendTopics,verifyCopy,verifyForm,submitButton,videoInput,setLocalVideoFile} from '../../.panel/douyin_publish.mjs';
 
 async function offline(t,url) {
   const browser=await chromium.launch({channel:'chrome',headless:true,args:['--host-resolver-rules=MAP * ~NOTFOUND']});
   t.after(()=>browser.close());
-  const page=await browser.newPage({serviceWorkers:'block'});
+  const context=await browser.newContext({serviceWorkers:'block'});
+  const page=await context.newPage();
   await page.route('**/*',route=>route.request().url()===url ?
     route.fulfill({contentType:'text/html',body:'<meta charset=utf-8><main></main>'}) : route.abort());
   await page.goto(url);
   return page;
 }
+
+test('查重区分后台监听器、可见验证和主页面跳转，验证时禁止搜索',async t=>{
+  const page=await offline(t,MANAGE_URL);
+  await page.setContent('<iframe hidden src="/community_security/v2/general_appeal/listener"></iframe><input placeholder="搜索作品">');
+  await assertCreatorReady(page);
+  await page.evaluate(()=>document.body.insertAdjacentHTML('beforeend','<div role="dialog">请完成安全验证</div>'));
+  await assert.rejects(checkDuplicate(page,'示例标题'),/安全验证/);
+  assert.equal(await page.locator('input').inputValue(),'');
+  await page.evaluate(()=>{document.querySelector('[role=dialog]').remove();history.pushState({},'','/community_security/v2/general_appeal/listener');});
+  await assert.rejects(checkDuplicate(page,'示例标题'),/安全验证/);
+});
+
+test('管理页没有昵称时只读取同一会话首页账号按钮，拒绝简介中的目标昵称',async t=>{
+  const page=await offline(t,MANAGE_URL);
+  await page.context().route('**/*',route=>route.fulfill({contentType:'text/html',body:
+    '<meta charset="utf-8"><button class="account-trigger-xyz"><span class="name-demo">示例乙</span></button><p>示例甲</p>'}));
+  assert.equal(await verifyCreatorName(page,'','抖音 示例乙'),'示例乙');
+  await assert.rejects(verifyCreatorName(page,'','抖音 示例甲'),/账号不匹配/);
+  assert.equal(page.context().pages().length,1);
+});
 
 test('抖音查重等待延迟出现的搜索框，排除全局搜索、过期结果和错误页',async t=>{
   const page=await offline(t,MANAGE_URL);
@@ -167,8 +188,12 @@ test('抖音账号、文案、话题、定时时间及禁用按钮复核，模�
   for (const diff of [{title:'错误'},{tags:['其他']},{desc:'其他'},{schedule:'2027-01-01 12:30'}]) {
     await assert.rejects(verifyForm(page,{...job,...diff}),/停止提交/);
   }
-  await assert.rejects(submitButton(page),/已停止提交/);
+  let attempts=0;
+  await assert.rejects(submitButton(page,()=>attempts++),/已停止提交/);
+  assert.equal(attempts,0);
   await page.locator('button').evaluate(el=>el.disabled=false);
-  await submitButton(page);
+  await assert.rejects(submitButton(page,()=>{throw new Error('已有提交记录');}),/已有提交记录/);
+  await submitButton(page,()=>attempts++);
+  assert.equal(attempts,1);
   assert.equal(await page.evaluate(()=>window.clicks),1);
 });

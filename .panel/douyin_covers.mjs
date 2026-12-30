@@ -28,11 +28,13 @@ export async function getPublishPage(port, cdp) {
   const browser = await chromium.connectOverCDP('http://127.0.0.1:' + port, {timeout:12000});
   for (const context of browser.contexts()) {
     for (const page of context.pages()) {
-      if (new URL(page.url()).hostname !== 'creator.douyin.com') continue;
       const session = await context.newCDPSession(page);
       try {
         const current = await session.send('Target.getTargetInfo');
-        if (current.targetInfo.targetId === targetInfo.targetId) return page;
+        if (current.targetInfo.targetId !== targetInfo.targetId) continue;
+        // 恢复时新标签可能仍是 about:blank。仅等待已绑定的目标标签提交导航。
+        await page.waitForURL(url=>url.origin==='https://creator.douyin.com',{waitUntil:'commit',timeout:12000});
+        return page;
       } finally {
         await session.detach();
       }

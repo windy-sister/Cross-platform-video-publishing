@@ -456,6 +456,28 @@ class LedgerAndGuardTests(ExampleAccountTests):
             with self.assertRaises(HTTPError):
                 post(switch,{"account":"改名后"})
 
+    def test_publish_guard_is_per_target_and_blocks_pending_or_stale_jobs(self):
+        dy = dict(action="douyin-publish", entryId="待发布/测试作品", account="抖音 @demoA")
+        wx = dict(action="publish", entryId=dy["entryId"], account="示例频道")
+        server.check_publish_target(self.tmp, dy)
+        guard = server.submission_guard(self.tmp, "测试作品", dy["account"])
+        guard.parent.mkdir(parents=True)
+        guard.write_text("{}", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "提交记录待核验"):
+            server.check_publish_target(self.tmp, dy)
+        server.check_publish_target(self.tmp, wx)
+        server._sync_ledger_after_run(self.tmp, dy, 'RESULT_JSON: {"submitted":true,"needsVerification":true}')
+        self.assertFalse(guard.exists())
+        for status in ("已提交待核验", "已排期", "已发布", "不发布", "审核中", "未登记"):
+            server.update_ledger_row(self.tmp, "测试作品", updates={dy["account"]:status})
+            with self.assertRaisesRegex(ValueError, "重复发布"):
+                server.check_publish_target(self.tmp, dy)
+            server.check_publish_target(self.tmp, {**dy,"dryRun":True})
+            server.check_publish_target(self.tmp, wx)
+        server.update_ledger_row(self.tmp, "测试作品", updates={"微信视频号":"示例频道 已排期"})
+        with self.assertRaisesRegex(ValueError, "重复发布"):
+            server.check_publish_target(self.tmp, wx)
+
     def test_wechat_batch_window_options(self):
         wb = server.workbench_dir(self.tmp)
         wb.mkdir()

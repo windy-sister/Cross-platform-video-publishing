@@ -13,7 +13,7 @@ const entry=i=>({
   parsedCopy:{body:'正文',warnings:[]},accounts:[...targets.map(x=>x.label),wx].map(name=>({name,status:'未提交'}))
 });
 
-async function setup(t,entries,fail=0,holdFirst=false,auto=false) {
+async function setup(t,entries,fail=0,holdFirst=false,auto=false,failure={status:'needs_verify'}) {
   const browser=await chromium.launch({channel:'chrome',headless:true,args:['--host-resolver-rules=MAP * ~NOTFOUND']});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:375,height:760}});
@@ -39,6 +39,7 @@ async function setup(t,entries,fail=0,holdFirst=false,auto=false) {
       run={id:'run'+calls.length,entryId:data.entryId,status:failed?'needs_verify':'completed',
         action:dy?'douyin-publish':'publish',account:dy?.label||data.account,schedule:data.schedule,
         ledgerSynced:!failed,dryRun:false};
+      if (failed) Object.assign(run,failure);
       if (!failed) {
         item.accounts.find(a=>a.name===(dy?.label||wx)).status=(dy?'':data.account+' ')+'已排期 · '+data.schedule+'（北京时间）';
         item.state='发布中';
@@ -126,6 +127,65 @@ test('一键发布 · 中途回执异常即停止，不继续下一账号',async
   await page.click('#auto-start');
   await page.locator('#batch-result').filter({hasText:'后续已停止'}).waitFor();
   assert.equal(calls.length,1);
+  await page.reload();
+  await page.click('#batch-resume');
+  await page.locator('#batch-result').filter({hasText:'提交结果待核验'}).waitFor();
+  assert.equal(calls.length,1);
+});
+
+test('断点续发 · 验证中止后重开，跳过成功和外部已排期，只发原批次未提交项',async t=>{
+  const entries=[0,1,2,3].map(entry);
+  for (const item of entries) item.accounts[1].status='不发布';
+  const {page,calls,pool}=await setup(t,entries,2,false,true,{status:'failed',logTail:'抖音需要安全验证或账号处理'});
+  await page.click('#auto-start');
+  await page.locator('#batch-result').filter({hasText:'处理账号验证'}).waitFor();
+  assert.equal(calls.length,2);
+  entries[2].accounts[0].status='已排期 · 2026-12-19 21:00（北京时间）';
+  entries.push({...entry(4),suggestedWechat:'运营甲'});
+  pool.now='2026-12-19T13:00:00+08:00';
+  await page.reload();
+  await page.click('#batch-resume');
+  await page.locator('#batch-result').filter({hasText:'已确认排期 2 / 2'}).waitFor({timeout:8000});
+  assert.deepEqual(calls.map(c=>c.videoFile),['成片0.mp4','成片1.mp4','成片1.mp4','成片3.mp4']);
+  assert.ok(calls.every(c=>c.accountKey==='a'));
+  assert.equal(calls[2].schedule,'2026-12-20 08:00');
+  assert.equal(calls[3].schedule,'2026-12-20 14:30');
+  await page.reload();
+  assert.equal(await page.locator('#batch-resume').isVisible(),false);
+});
+
+test('断点续发 · 已发请求后刷新，只接续台账中尚未提交的另一平台',async t=>{
+  const item={...entry(0),suggestedWechat:'运营甲'};
+  item.accounts[1].status='不发布';
+  const {page,calls,release}=await setup(t,[item],0,true,true);
+  await page.click('#auto-start');
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('publishing-workbench-batch-v2'))?.items[0].runId);
+  await page.reload();
+  assert.equal(calls.length,1);
+  assert.equal(await page.isDisabled('#batch-resume'),true);
+  release();
+  await page.reload();
+  await page.click('#batch-resume');
+  await page.locator('#batch-result').filter({hasText:'已确认排期 1 / 1'}).waitFor();
+  assert.deepEqual(calls.map(c=>c.accountKey||c.account),['a','运营甲']);
+});
+
+test('断点续发 · 同作品跨平台移目录后保留原账号，素材变化时停止',async t=>{
+  const item={...entry(0),suggestedWechat:'运营甲'};
+  item.accounts[1].status='不发布';
+  const {page,calls}=await setup(t,[item],2,false,true,{status:'failed',logTail:'登录/选号失败'});
+  await page.click('#auto-start');
+  await page.locator('#batch-result').filter({hasText:'后续已停止'}).waitFor();
+  item.title='已修改';
+  await page.reload();
+  await page.click('#batch-resume');
+  await page.locator('#batch-result').filter({hasText:'素材或账号已变化'}).waitFor();
+  assert.equal(calls.length,2);
+  item.title='作品0';
+  await page.click('#batch-resume');
+  await page.locator('#batch-result').filter({hasText:'已确认排期 1 / 1'}).waitFor();
+  assert.equal(calls[2].entryId,'发布中/作品0');
+  assert.equal(calls[2].account,'运营甲');
 });
 
 test('仅入池作品点击即按指定范围排期，未分配、暂停和指定账号不在线时不另选账号',async t=>{

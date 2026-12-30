@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process';
 import {applyCovers, finishCaption, getPublishPage, readCovers, waitForVideoUpload} from './douyin_covers.mjs';
 import {checkVideo} from '../媒体工作台/check-video.mjs';
 import {prepareLocationPrivacy,verifyLocationPrivacy} from './douyin_privacy.mjs';
-import {checkAccount, checkDuplicate, fillCopy, appendTopics, verifyCopy, hasAiDeclaration, verifyForm, submitButton, videoInput, setLocalVideoFile, MANAGE_URL, UPLOAD_URL} from './douyin_publish.mjs';
+import {assertCreatorReady, verifyCreatorName, checkAccount, checkDuplicate, fillCopy, appendTopics, verifyCopy, hasAiDeclaration, verifyForm, submitButton, videoInput, setLocalVideoFile, MANAGE_URL, UPLOAD_URL} from './douyin_publish.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const nowStr = () => new Date().toTimeString().slice(0, 8);
@@ -26,6 +26,12 @@ function createCdpClient(wsUrl) {
     const ws = new WebSocket(wsUrl);
     let seq = 0;
     const pending = new Map();
+    ws.addEventListener('close', () => {
+      const error = {message:'抖音窗口连接已断开'};
+      for (const finish of pending.values()) finish({error});
+      pending.clear();
+      reject(new Error(error.message));
+    });
     ws.addEventListener('message', (ev) => {
       try {
         const msg = JSON.parse(ev.data);
@@ -39,6 +45,7 @@ function createCdpClient(wsUrl) {
     ws.addEventListener('open', () => {
       const send = (method, params = {}, timeoutMs = 20000) => race(
         new Promise((res, rej) => {
+          if (ws.readyState!==WebSocket.OPEN) return rej(new Error('抖音窗口连接已断开'));
           const id = ++seq;
           pending.set(id, (m) => (m.error ? rej(new Error(m.error.message || JSON.stringify(m.error))) : res(m.result)));
           ws.send(JSON.stringify({ id, method, params }));
@@ -69,7 +76,8 @@ async function tryAttachExisting(profileDir, uploadOnly = false) {
     const list = await race((await fetch(`http://127.0.0.1:${port}/json/list`)).json(), 2500, 'attach');
     const editors = list.filter(t => t.type === 'page' && t.url?.split(/[?#]/)[0] === UPLOAD_URL);
     const pageTarget = uploadOnly ? (editors.length === 1 && editors[0]) :
-      list.find((t) => t.type === 'page' && /douyin\.com/.test(t.url || '')) || list.find((t) => t.type === 'page');
+      list.find(t=>t.type==='page' && t.url?.split(/[?#]/)[0]===MANAGE_URL) ||
+      list.find(t=>t.type==='page' && t.url?.startsWith('https://creator.douyin.com/')) || list.find(t=>t.type==='page');
     if (!pageTarget?.webSocketDebuggerUrl) return null;
     const cdp = await createCdpClient(pageTarget.webSocketDebuggerUrl);
     await cdp.send('Page.enable').catch(() => {});
@@ -96,7 +104,7 @@ async function launchChrome(chromeExe, profileDir, startUrl, loginOnly = false) 
     if (loginOnly ? !String(curUrl).startsWith('https://creator.douyin.com/') :
         String(curUrl).split(/[?#]/)[0] !== MANAGE_URL) {
       // 不覆盖上一次保留的编辑页，也不能把编辑器中的文案算作查重命中。
-      const {targetId} = await existing.cdp.send('Target.createTarget', {url:startUrl});
+      const {targetId} = await existing.cdp.send('Target.createTarget', {url:'about:blank'});
       existing.cdp.close();
       let target;
       for (let attempt=0;attempt<12;attempt++) {
@@ -110,6 +118,7 @@ async function launchChrome(chromeExe, profileDir, startUrl, loginOnly = false) 
       await existing.cdp.send('Page.enable').catch(() => {});
       await existing.cdp.send('Runtime.enable').catch(() => {});
       await existing.cdp.send('DOM.enable').catch(() => {});
+      await existing.cdp.send('Page.navigate',{url:startUrl});
     } else if (loginOnly) {
       await existing.cdp.send('Page.bringToFront');
     }
@@ -184,7 +193,9 @@ async function readDouyinAccount(cdp) {
     const candidates = [
       '.header-right-name', '.avatar-name', '.user-name',
       'header [class*="user-name-"]','header [class*="avatar-name-"]','[class*="header-right-"] [class*="nickname"]',
-      '.semi-navigation-footer [class*="name"]', '.creator-header [class*="name"]'
+      '.semi-navigation-footer [class*="name"]', '.creator-header [class*="name"]',
+      'header [class*="nickname"]', '[class*="userInfo"] [class*="name"]',
+      '[class*="user-info"] [class*="name"]','[class*="account-info"] [class*="name"]'
     ];
     for (const sel of candidates) {
       const el = document.querySelector(sel);
@@ -301,6 +312,34 @@ async function selectAiDeclaration(cdp,page) {
 
 async function cmdPublish(jobPath) {
   const job = JSON.parse(fs.readFileSync(jobPath, 'utf8'));
+  const state={attempted:false,verifyVideo:null};
+  for (let recovery=0;;recovery++) {
+    try {
+      if (!state.attempted && job.submissionGuard && fs.existsSync(job.submissionGuard)) {
+        throw new Error('已有提交记录待核验，已拦截重复发布');
+      }
+      return await publishAttempt(job,state);
+    } catch (err) {
+      if (lostChrome(err) && recovery===0) {
+        log(state.attempted ? '抖音窗口断开，正在恢复窗口，仅核验回执，不再提交' :
+          '抖音窗口断开，正在恢复窗口并重新核对账号和同名作品', 'WARN');
+        await sleep(2500);
+        continue;
+      }
+      if (!state.attempted) throw err;
+      log('已尝试提交，未确认结果，请核对平台记录：'+err.message.split('\n')[0],'WARN');
+      log('RESULT_JSON: '+JSON.stringify({submitted:true,needsVerification:true,verifiedCount:0}));
+      return 2;
+    }
+  }
+}
+
+function lostChrome(err) {
+  if (/安全验证|登录状态失效|账号不匹配|待核验|同名作品/.test(err.message)) return false;
+  return err.chromeLost || /抖音窗口连接已断开|抖音窗口已关闭|Target page, context or browser has been closed|Target closed|Page crashed|Browser has been closed|connectOverCDP:.*ECONNREFUSED/i.test(err.message);
+}
+
+async function publishAttempt(job,state) {
   const {
     accountKey, expectedLabel, profileDir, chromeExe,
     videoPath, title, desc, tags, schedule,
@@ -322,13 +361,13 @@ async function cmdPublish(jobPath) {
   log(`========== 抖音本地 Chrome 自动发布（${dryRun ? '预检模式' : '正式发布'}） ==========`);
   log(`目标账号：${expectedLabel}（Profile: ${accountKey}）`);
   log(`作品标题：${title}`);
-  const covers = readCovers(job);
+  const covers = state.attempted ? [] : readCovers(job);
   if (covers.length === 1) log('未提供 4:3 横封面，只上传 3:4 竖封面');
   for (const {title, file} of covers) log(`${title} 已校验 · ${file.name}`);
   log(`话题(${tags.length}个)：${tags.join(' ')}`);
   log(`发布时间：${schedule ? '定时 ' + schedule : '立即发布'} | AI声明：${aiDeclaration ? (strictAiDeclaration ? '强制开启' : '尝试开启') : '关闭'}`);
 
-  if (schedule) {
+  if (schedule && !state.attempted) {
     const dt = new Date(schedule.replace(' ', 'T') + '+08:00');
     const diffMin = (dt.getTime() - Date.now()) / 60000;
     if (!Number.isFinite(diffMin) || diffMin < 120 || diffMin > 14 * 24 * 60) {
@@ -338,17 +377,24 @@ async function cmdPublish(jobPath) {
 
   let verifyVideo;
   try {
-    verifyVideo = checkVideo(videoPath, '', log);
+    if (!state.attempted) {
+      state.verifyVideo ??= checkVideo(videoPath, '', log);
+      verifyVideo=state.verifyVideo;
+      verifyVideo();
+    }
   } catch (error) {
     throw new Error('视频检查失败，未上传 · ' + error.message);
   }
   const { cdp, port } = await launchChrome(chromeExe, profileDir, MANAGE_URL);
+  let page;
   try {
+    page = await getPublishPage(port, cdp);
     // 1. 等待页面加载并检查登录态（只核对一次，绝不循环刷登录）
     let st = null;
     for (let i = 0; i < 12; i++) {
       await sleep(1000);
       st = await readDouyinAccount(cdp);
+      await assertCreatorReady(page);
       if (st.hasCreator) break;
       if (i >= 5 && (st.hasLoginUI || !st.onCreatorMicro)) break;
     }
@@ -358,13 +404,14 @@ async function cmdPublish(jobPath) {
     }
     await verifyLocationPrivacy(cdp);
     log('已确认抖音网页定位权限为拒绝');
-    checkAccount(st.nickname,expectedLabel);
-    if (st.nickname) log(`✓ 已进入抖音创作者中心（检测到账号：${st.nickname}）`);
-    else log('已进入抖音创作者中心，页面未显示昵称，当前使用独立账号目录 '+accountKey,'WARN');
-    saveAccountMeta(metaFile, accountKey, { loggedIn: true, nickname: st.nickname || '' });
+    const nickname=await verifyCreatorName(page,st.nickname,expectedLabel);
+    log('✓ 已进入抖音创作者中心（检测到账号：'+nickname+'）');
+    saveAccountMeta(metaFile, accountKey, { loggedIn: true, nickname });
+    // 一旦到了点击边界，恢复后的唯一操作是只读核验。
+    if (state.attempted) return await verifyPublished(page,cdp,job);
 
     // 2. 作品管理查重
-    const page = await getPublishPage(port, cdp);
+    log('正在核对抖音作品管理页和同名作品…');
     const dup = await checkDuplicate(page,title);
     const identity = await readDouyinAccount(cdp);
     if (identity.isLogin) throw new Error('抖音登录状态失效，请重新登录');
@@ -383,6 +430,7 @@ async function cmdPublish(jobPath) {
     await cdp.send('Page.navigate', { url: UPLOAD_URL });
     await page.waitForURL(url=>url.origin+url.pathname===UPLOAD_URL,{waitUntil:'commit',timeout:20000});
     await videoInput(page);
+    await assertCreatorReady(page);
     await verifyLocationPrivacy(cdp);
     verifyVideo();
     log('正在注入成片文件开始上传…');
@@ -478,16 +526,39 @@ async function cmdPublish(jobPath) {
       throw new Error('抖音封面未核验通过，已停止提交并保留 Chrome 窗口。' + err.message);
     }
     await verifyForm(page,job);
+    await assertCreatorReady(page);
     await verifyLocationPrivacy(cdp);
     const finalIdentity=await readDouyinAccount(cdp);
     if (finalIdentity.hasLoginUI) throw new Error('抖音登录状态失效，停止提交');
-    checkAccount(finalIdentity.nickname,expectedLabel);
+    await verifyCreatorName(page,finalIdentity.nickname,expectedLabel);
+    await assertCreatorReady(page);
     verifyVideo();
-    log('正在点击「发布」提交作品…');
-    await submitButton(page);
+    try {
+      await submitButton(page,()=>{
+        if (job.submissionGuard) {
+          fs.mkdirSync(path.dirname(job.submissionGuard),{recursive:true});
+          fs.writeFileSync(job.submissionGuard,JSON.stringify({schedule,title,account:expectedLabel}),{flag:'wx'});
+        }
+        state.attempted=true;
+        log('正在点击「发布」提交作品…');
+      });
+    } catch (err) {
+      if (err.code==='EEXIST') throw new Error('已有提交记录待核验，已拦截重复发布');
+      throw err;
+    }
 
     // 11. 等待提交跳转并多次回作品管理核验（应对平台索引延迟）
     await sleep(5000);
+    return await verifyPublished(page,cdp,job);
+  } catch (err) {
+    if (page?.isClosed() || cdp.ws.readyState!==WebSocket.OPEN) err.chromeLost=true;
+    throw err;
+  } finally {
+    cdp.close();
+  }
+}
+
+async function verifyPublished(page,cdp,{title,expectedLabel,schedule}) {
     let verify = { searched: title.slice(0, 12), count: 0, sample: [] };
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
@@ -498,6 +569,11 @@ async function cmdPublish(jobPath) {
         checkAccount(account.nickname,expectedLabel);
         verify = await checkDuplicate(page,title,{verify:true,timeout:6500});
       } catch (err) {
+        if (lostChrome(err) || page.isClosed() || cdp.ws.readyState!==WebSocket.OPEN) throw err;
+        if (/安全验证|登录状态失效|账号不匹配/.test(err.message)) {
+          log(err.message+'，提交结果待核验', 'WARN');
+          break;
+        }
         const detail=err.message?.includes('无法查重') ? '（'+err.message+'）' : '';
         log('已点击发布，作品管理页暂时无法核验'+detail+'，未重复提交', 'WARN');
         continue;
@@ -507,17 +583,14 @@ async function cmdPublish(jobPath) {
       await sleep(2500);
     }
 
-    if (verify.count > 0) {
+    if (verify.count === 1) {
       log(`RESULT_JSON: ${JSON.stringify({ ok: true, submitted: true, needsVerification: false, platform: 'douyin', account: expectedLabel, title, schedule: schedule || '立即发布', verifiedCount: verify.count })}`);
       return 0;
     }
 
-    log('已点击发布，但连续 3 次未在作品管理列表中检索到该作品；请人工到抖音后台核对状态，切勿盲目重复提交！', 'WARN');
+    log('未能唯一确认发布结果，请到抖音作品管理核对，未重复提交', 'WARN');
     log(`RESULT_JSON: ${JSON.stringify({ ok: false, submitted: true, needsVerification: true, platform: 'douyin', account: expectedLabel, title, schedule: schedule || '立即发布', verifiedCount: 0 })}`);
     return 2;
-  } finally {
-    cdp.close();
-  }
 }
 
 // 仅恢复失败任务的封面。此路径不导航、不重新注入视频、不提交作品。

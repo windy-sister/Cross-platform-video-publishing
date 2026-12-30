@@ -550,6 +550,19 @@ function renderQueue() {
 
 function taskMessage(run) {
   const log = run.logTail || "";
+  if (run.action==="douyin-publish" && run.status==="running" &&
+      log.lastIndexOf("正在恢复窗口")>log.lastIndexOf("已进入抖音创作者中心"))
+    return log.includes("仅核验回执") ? "正在恢复抖音窗口，仅核验回执，不重复提交" : "正在恢复抖音窗口，将重新核对账号和同名作品";
+  if (run.action==="douyin-publish" && run.status==="failed") {
+    if (/正在点击「发布」|提交记录待核验/.test(log)) return "提交结果待核验，请先核对抖音作品管理，勿重复提交";
+    if (/抖音需要安全验证/.test(log)) return "请在抖音窗口处理账号验证，完成后点击「继续上次批量」";
+    if (/未确认抖音账号昵称|抖音登录状态失效/.test(log)) return "未确认抖音登录身份，请先在创作者中心核对账号";
+    if (/抖音窗口连接已断开|操作超时.*Runtime.evaluate|Target page, context or browser has been closed/.test(log))
+      return "抖音窗口断开或未响应，请核对窗口后继续上次批量";
+    if (/作品管理页加载中断|general_appeal\/listener/.test(log)) return "抖音查重时页面加载中断，本条未上传，请检查作品管理页后续发";
+  }
+  if (run.action==="douyin-publish" && run.status==="running" && log.includes("正在核对抖音作品管理页") && !log.includes("正在注入成片"))
+    return "正在核对抖音账号和同名作品…";
   if (run.status==="failed" && /抖音网页定位保护未就绪|未确认抖音网页定位已禁用/.test(log))
     return "未确认定位已禁用，请关闭该抖音账号的专用 Chrome 窗口后重试";
   if (["publish","wechat-switch"].includes(run.action)) {
@@ -644,9 +657,9 @@ function detectRunStageIndex(run) {
   if (run?.status === "completed") return 6;
   if (/点击发表|正在点击「发布」|RESULT_JSON|RESULT:|作品管理核验/.test(log)) return 5;
   if (/声明原创|自主声明|内容由AI生成|微信定时发表|正在设置定时发布/.test(log)) return 4;
-  if (/封面3:4|正在导入 3:4|正在导入 4:3|竖封面|横封面/.test(log)) return 3;
+  if (/封面3:4|正在导入 3:4|正在导入 4:3|发布页已更新|封面未核验/.test(log)) return 3;
   if (/正在注入成片|已确认浏览器选中|等待上传|正在上传|可编辑 ·|视频成片上传完成/.test(log)) return 2;
-  if (/目标账号身份已确认|作品管理查重|候选标签页|打开发表页前账号复核/.test(log)) return 1;
+  if (/目标账号身份已确认|正在核对抖音作品管理页|作品管理查重|候选标签页|打开发表页前账号复核/.test(log)) return 1;
   return 0;
 }
 function buildRunStepper(run) {
@@ -1126,7 +1139,7 @@ function buildPublishSection(entry, section = node("section","publish-panel")) {
 
 function friendlyError(error) {
   const text = error?.message || "";
-  if (/请先关闭视频号发布页|未找到本机 Google Chrome|视频号已从工作台删除/.test(text)) return text;
+  if (/请先关闭视频号发布页|未找到本机 Google Chrome|视频号已从工作台删除|已拦截重复发布|已有提交记录待核验/.test(text)) return text;
   if (/已标记|已存在|限定发布|待补齐|定时格式|未找到指定|已有任务|封面与|图片损坏|需要 [34]:|实际尺寸|请至少上传|视频格式不支持|作品目录|发布文案仅支持|上传内容超出|请填写有效|标题必须|短标题必须|发布文案（简介正文）|请填写发布文案/.test(text)
       && !/[A-Za-z]:\\|\n/.test(text)) return text.slice(0,110);
   return "操作未完成，请刷新后核对作品和账号。";
@@ -1584,7 +1597,7 @@ function batchTargets(entry, platform=activePlatform, wb=workbench) {
       entry.videos?.length!==1 || !entry.parsedCopy?.body || entry.parsedCopy.warnings?.length) return [];
   const allowed = name => {
     const status=entry.accounts.find(a=>a.name===name)?.status || "";
-    return /未提交/.test(status) && !/不发布|已提交|已排期|已发布|已发表|待核验|上传中|发布中/.test(status);
+    return /未提交/.test(status) && !/不发布|已提交|已排期|已发布|已发表|待核验|上传中|发布中|审核中/.test(status);
   };
   const targets=[];
   if (platform!=="wechat" && wb?.douyin?.ready) {
@@ -1816,6 +1829,7 @@ function renderAutoPlan() {
   panel.hidden=!snapshot || !workbench || archiveMode || batchRunning;
   if (panel.hidden) return;
   autoPlan=makeAutoPlan(snapshot,workbench);
+  renderResume();
   const {rows,skipped,groups}=autoPlan;
   const blocked=snapshot.issues?.length || !Number.isFinite(Date.parse(snapshot.now));
   autoButton.disabled=!!(blocked || autoStarting || !rows.length || sending || workbench.activeRun?.status==="running");
@@ -2023,6 +2037,83 @@ byId("batch-close").onclick=()=>batchDialog.close();
 const batchSleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const batchResult=byId("batch-result");
 const batchMarker="publishing-workbench-batch";
+const checkpointKey=batchMarker+"-v2";
+const resumeButton=control("继续上次批量","button",resumeBatch);
+resumeButton.id="batch-resume";
+resumeButton.hidden=true;
+autoButton.after(resumeButton);
+
+function readCheckpoint() {
+  const raw=localStorage.getItem(checkpointKey);
+  if (!raw) return null;
+  const plan=JSON.parse(raw);
+  if (!Array.isArray(plan.items) || !plan.items.length) throw new Error("断点记录不完整，请先核对发布记录");
+  return plan;
+}
+function saveCheckpoint(plan) {
+  if (plan.items.length) localStorage.setItem(checkpointKey,JSON.stringify(plan));
+  else localStorage.removeItem(checkpointKey);
+}
+async function fingerprint(entry) {
+  const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(batchSignature(entry)));
+  return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,"0")).join("");
+}
+function renderResume() {
+  try {
+    const plan=readCheckpoint();
+    resumeButton.hidden=!plan;
+    if (!plan) return;
+    resumeButton.textContent="继续上次批量（"+plan.items.length+"）";
+    resumeButton.disabled=batchRunning || autoStarting || sending || workbench?.activeRun?.status==="running";
+    resumeButton.title=plan.items.map(i=>i.label+" · "+i.title+" · "+i.schedule).join("\n");
+  } catch {
+    resumeButton.hidden=true;
+    batchProgress("无法读取批量断点，请核对台账和浏览器存储",true);
+  }
+}
+function safeFailure(run) {
+  return run?.status==="failed" && !!run.logTail &&
+    !/正在点击「发布」|已点击发布|点击发表|已提交|已发表作品|提交记录|待核验|同名作品|RESULT:.*"published":true/.test(run.logTail);
+}
+async function resumeBatch() {
+  if (resumeButton.disabled || batchRunning || autoStarting) return;
+  autoStarting=true;
+  resumeButton.disabled=true;
+  try {
+    await navigator.locks.request("publishing-workbench-queue",{ifAvailable:true},async lock=>{
+      if (!lock) throw new Error("另一个工作台页面正在批量发布。");
+      const plan=readCheckpoint();
+      if (!plan) return;
+      const [pool,wb]=await Promise.all([batchRead("/api/pool"),batchRead("/api/workbench/status")]);
+      if (pool.issues?.length || wb.activeRun?.status==="running") throw new Error("请先核对台账或等待当前任务结束");
+      const rows=[];
+      for (const item of plan.items) {
+        const matches=pool.entries.filter(e=>batchName(e)===item.name);
+        if (matches.length!==1) throw new Error("作品目录已变化，请核对「"+item.title+"」");
+        const entry=matches[0];
+        const status=entry.accounts.find(a=>a.name===item.field)?.status || "";
+        if (entry.state==="已经发布" || /已排期|已发布|已发表|不发布/.test(status)) continue;
+        const failed=item.runId && wb.activeRun?.id===item.runId && safeFailure(wb.activeRun);
+        if ((item.inFlight && !failed) || /待核验|已提交|发布中|审核中|上传中/.test(status))
+          throw new Error("「"+item.title+"」的提交结果待核验，请先在平台核对并更新管理记录。");
+        const options=item.auto?assignedTargets(entry,wb):batchTargets(entry,"all",wb);
+        const target=options.find(t=>t.id===item.targetId && t.field===item.field && t.label===item.label);
+        if (!target || await fingerprint(entry)!==item.signature)
+          throw new Error("「"+item.title+"」素材或账号已变化，请重新预览排期。");
+        rows.push({entry,target,schedule:item.schedule,auto:item.auto,custom:item.custom,resumed:true});
+      }
+      if (!rows.length) {
+        localStorage.removeItem(checkpointKey);
+        batchProgress("上次批量已无待发布项，未重复提交。");
+        await refresh();
+        return;
+      }
+      await startBatch(rows,{skipOnError:plan.skipOnError,resuming:true});
+    });
+  } catch(err) {batchProgress(err.message,true);}
+  finally {autoStarting=false;renderAutoPlan();}
+}
+window.addEventListener("storage",e=>{if(e.key===checkpointKey) renderResume();});
 function batchProgress(message,error=false) {
   batchResult.hidden=false;
   batchResult.dataset.error=String(error);
@@ -2061,7 +2152,7 @@ async function checkBatch(rows) {
       throw new Error("《"+entry.title+"》素材、账号或发布状态已变化，请重新选择。");
     }
     // 长队列可能跨过平台最短提前量。自动计划只顺延原账号，不改用户手填的时刻。
-    if (row.auto && (batchMillis(row.schedule)<now+(target.dy?125:10)*60000 || !calendar.available(target,row.schedule))) {
+    if ((row.auto || (row.resumed && !row.custom)) && (batchMillis(row.schedule)<now+(target.dy?125:10)*60000 || !calendar.available(target,row.schedule))) {
       row.schedule=nextAutoSlot(target,calendar,now);
       if (!row.schedule) throw new Error("未来 14 天内没有可用档期");
     }
@@ -2074,7 +2165,7 @@ async function checkBatch(rows) {
     calendar.add(batchName(entry),target.dy ? target.field : target.id,schedule);
   }
 }
-async function runScheduledItem({entry,target,schedule},keepWechatOpen) {
+async function runScheduledItem({entry,target,schedule},keepWechatOpen,onAccepted) {
   const payload={entryId:entry.id,videoFile:entry.videos[0].name,schedule,dryRun:false};
   const endpoint=target.dy?"/api/douyin/publish":"/api/workbench/publish";
   if (target.dy) Object.assign(payload,{accountKey:target.key,aiDeclaration:true,strictAiDeclaration:true,
@@ -2083,6 +2174,7 @@ async function runScheduledItem({entry,target,schedule},keepWechatOpen) {
   let accepted;
   try { accepted=await postWorkbench(endpoint,payload); }
   catch(err) { throw new Error(friendlyError(err)); }
+  onAccepted(accepted.id);
   const deadline=Date.now()+45*60000;
   let completedAt=0;
   while (Date.now()<deadline) {
@@ -2106,12 +2198,20 @@ async function runScheduledItem({entry,target,schedule},keepWechatOpen) {
       }
       completedAt ||= Date.now();
       if (Date.now()-completedAt>8000) throw new Error("未确认台账写回，请核对平台记录。");
-    } else if (run.status!=="running") throw new Error(taskMessage(run));
+    } else if (run.status!=="running") {
+      throw Object.assign(new Error(taskMessage(run)),{run});
+    }
     await batchSleep(run.status==="running"?1800:500);
   }
   throw new Error("等待发布结果超时，请先核对平台记录。");
 }
-async function startBatch(rows, { skipOnError = false } = {}) {
+async function startBatch(rows, { skipOnError = false, resuming = false } = {}) {
+  if (!resuming && readCheckpoint() && !confirm("有未完成的批量任务。新建排期会替换上次断点，已提交的作品不会撤回。继续新建？")) return;
+  const items=await Promise.all(rows.map(async r=>({
+    name:batchName(r.entry),title:r.entry.title,signature:await fingerprint(r.entry),
+    targetId:r.target.id,label:r.target.label,field:r.target.field,schedule:r.schedule,auto:!!r.auto,custom:!!r.custom
+  })));
+  const plan={items:[...items],skipOnError};
   let done=0, problem="";
   const failedItems=[];
   batchDialog.close();
@@ -2131,10 +2231,17 @@ async function startBatch(rows, { skipOnError = false } = {}) {
         if (batchPause) break;
         const label=row.target.label+" · "+row.entry.title+" · "+row.schedule;
         batchProgress((idx+1)+" / "+rows.length+"　"+label+"，请保持工作台打开");
-        sessionStorage.setItem(batchMarker,label);
+        for (let j=idx;j<rows.length;j++) items[j].schedule=rows[j].schedule;
+        const item=items[idx];
+        item.inFlight=true;
+        saveCheckpoint(plan);
         // 同批可能穿插抖音作品，最后一条视频号任务才收起窗口。
-        const saved=await runScheduledItem(row,rows.slice(idx+1).some(next=>!next.target.dy));
-        sessionStorage.removeItem(batchMarker);
+        const saved=await runScheduledItem(row,rows.slice(idx+1).some(next=>!next.target.dy),id=>{
+          item.runId=id;
+          saveCheckpoint(plan);
+        });
+        plan.items=plan.items.filter(i=>i!==item);
+        saveCheckpoint(plan);
         done++;
         // 仅接受本次已确认回执导致的目录迁移，后续平台仍须按最初素材和目标重新校验。
         for (const next of rows.slice(idx+1)) {
@@ -2144,9 +2251,12 @@ async function startBatch(rows, { skipOnError = false } = {}) {
           next.entry={...next.entry,id:saved.id,state:saved.state};
         }
       } catch (rowErr) {
-        sessionStorage.removeItem(batchMarker);
+        if (items[idx].inFlight && safeFailure(rowErr.run)) {
+          items[idx].inFlight=false;
+          saveCheckpoint(plan);
+        }
         const msg=(row.entry.title || "")+" · "+(rowErr.name==="Error"?rowErr.message:"连接中断，请核对平台记录后再操作。");
-        if (!skipOnError || /请核对账号并重新登录|已有任务运行中/.test(msg)) {
+        if (!skipOnError || !rowErr.run || items[idx].inFlight || /验证|登录|已有任务运行中|查重|同名|重复作品/.test(msg)) {
           problem=msg;
           break;
         }
@@ -2161,17 +2271,6 @@ async function startBatch(rows, { skipOnError = false } = {}) {
     }
     const left=rows.length-done;
     batchProgress("已确认排期 "+done+" / "+rows.length+" 条"+(left?"，"+(skipOnError && failedItems.length?"部分条目未完成。":"后续已停止。")+problem:"。平台将在指定时间发布。"),!!problem);
-    if (failedItems.length) {
-      const retryBtn = control(`重试失败项（${failedItems.length}）`, "mini-chip", () => {
-        toggleArchive(true, true);
-        archiveIds.clear();
-        for (const f of failedItems) archiveIds.add(f.row.entry.id);
-        renderQueue();
-        openBatchPlan();
-      });
-      batchResult.insertBefore(retryBtn, batchResult.lastElementChild);
-    }
-    sessionStorage.removeItem(batchMarker);
     await refresh();
     renderQueue();
     await fetchWorkbenchStatus();

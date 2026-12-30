@@ -12,6 +12,59 @@ export function checkAccount(actual, expected) {
   }
 }
 
+// 后台 listener iframe 的加载事件不能证明需要验证。只看主页面和实际可见的验证控件。
+export async function assertCreatorReady(page) {
+  const path=new URL(page.url()).pathname;
+  const blocked=/^\/(?:community_security|passport\/verify|captcha)(?:\/|$)/.test(path) ||
+    await page.evaluate(()=>{
+      const visible=el=>{
+        const rect=el.getBoundingClientRect(),style=getComputedStyle(el);
+        return rect.width>32 && rect.height>20 && style.visibility!=='hidden' && style.opacity!=='0' &&
+          rect.bottom>0 && rect.right>0 && rect.top<innerHeight && rect.left<innerWidth;
+      };
+      const selectors='dialog,[role=dialog],.semi-modal,[class*="captcha"],[id*="captcha"],iframe';
+      return [...document.querySelectorAll(selectors)].some(el=>visible(el) && (
+        /请完成.*验证|安全验证|身份验证|拖动滑块|账号异常|账号被封禁|发布权限受限|请先申诉/.test(el.innerText||'') ||
+        /captcha|verifycenter|security[-_/]check/i.test([el.src,el.id,el.className].join(' ')) ||
+        (/\/community_security\//.test(el.src) && !/\/listener(?:[?#]|$)/.test(el.src))
+      ));
+    });
+  if (blocked) throw new Error('抖音需要安全验证或账号处理，请在抖音窗口核对后再续发');
+  if (/\/login(?:\/|$)/.test(path)) throw new Error('抖音登录状态失效，请重新登录');
+}
+
+// 管理页只显示头像时，从同一会话的首页账号按钮取昵称，避免误读简介或作品。
+export async function verifyCreatorName(page,actual,expected) {
+  if (actual) {
+    checkAccount(actual,expected);
+    return actual;
+  }
+  const home=await page.context().newPage();
+  let preserve=false;
+  try {
+    const url='https://creator.douyin.com/creator-micro/home';
+    await home.goto(url,{waitUntil:'domcontentloaded',timeout:18000});
+    const name=home.locator('button[class*="account-trigger-"] [class*="name-"]').filter({visible:true});
+    for (let i=0;i<24;i++) {
+      await assertCreatorReady(home);
+      if (home.url().split(/[?#]/)[0]===url && await name.count()===1) {
+        const nick=(await name.innerText({timeout:1200})).trim();
+        if (nick) {
+          checkAccount(nick,expected);
+          return nick;
+        }
+      }
+      await delay(400);
+    }
+    throw new Error('未确认抖音账号昵称，请在创作者中心核对账号');
+  } catch (err) {
+    preserve=/安全验证|登录状态失效/.test(err.message);
+    throw err;
+  } finally {
+    if (!preserve) await home.close();
+  }
+}
+
 // 搜索会返回其他相关作品。仅把完整的作品列表或明确的空结果用于排除重复。
 export function readWorkResults(page) {
   return page.evaluate(()=>{
@@ -60,7 +113,24 @@ export function compareWorkResults(view,key,title,verify=false) {
 }
 
 // 侧栏先于作品管理列表出现。只在目标管理页搜索，等待明确的结果或空列表。
-export async function checkDuplicate(page,title,{timeout=16000,settle=1500,verify=false}={}) {
+export async function checkDuplicate(page,title,options={}) {
+  try {
+    await assertCreatorReady(page);
+    const result=await searchWorks(page,title,options);
+    await assertCreatorReady(page);
+    return result;
+  } catch (err) {
+    if (/安全验证|登录状态失效/.test(err.message)) throw err;
+    if (page.isClosed()) throw new Error('抖音窗口已关闭，无法查重');
+    await assertCreatorReady(page);
+    if (/Timeout|navigation|detached|context was destroyed/i.test(err.message)) {
+      throw new Error('作品管理页加载中断，无法查重，请检查抖音窗口');
+    }
+    throw err;
+  }
+}
+
+async function searchWorks(page,title,{timeout=16000,settle=1500,verify=false}={}) {
   const key=Array.from(title.trim()).slice(0,12).join('').trim();
   if (!key) throw new Error('标题为空，无法查重');
   const onManage=()=>page.url().split(/[?#]/)[0]===MANAGE_URL;
@@ -92,10 +162,19 @@ export async function checkDuplicate(page,title,{timeout=16000,settle=1500,verif
       if (!target || !onManage()) throw new Error('作品管理页未找到唯一可用的作品搜索框，无法查重');
       oldKey=(await target.inputValue({timeout:2500})).trim();
       before=await readWorkResults(page);
-      await target.fill(key,{timeout:actionTimeout});
-      await target.press('Enter',{timeout:actionTimeout,noWaitAfter:true});
+      // fill 会等待与搜索无关的子页面导航。只在搜索框可用且持有焦点时键入，回读后再搜索。
+      await assertCreatorReady(page);
+      await target.focus({timeout:actionTimeout});
+      await target.selectText({timeout:actionTimeout});
+      if (!onManage() || !await target.evaluate(el=>document.activeElement===el)) throw new Error('搜索框焦点已变化，无法查重');
+      await page.keyboard.insertText(key);
+      if (!onManage() || !await target.evaluate((el,key)=>document.activeElement===el && el.value===key,key)) {
+        throw new Error('搜索条件已变化，无法查重');
+      }
+      await page.keyboard.press('Enter');
       break;
     } catch (err) {
+      await assertCreatorReady(page);
       if (attempt===1 || !onManage() || !/Timeout|navigation|detached/i.test(err.message||'')) throw err;
       await delay(800);
     }
@@ -269,8 +348,9 @@ export async function verifyForm(page,job) {
   }
 }
 
-export async function submitButton(page) {
+export async function submitButton(page,beforeClick=()=>{}) {
   const button=page.getByRole('button',{name:'发布',exact:true}).filter({visible:true});
   if (await button.count()!==1 || !await button.isEnabled()) throw new Error('未找到唯一可用的发布按钮，已停止提交');
+  beforeClick();
   await button.click({timeout:3500});
 }

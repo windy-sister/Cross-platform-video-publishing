@@ -3,6 +3,7 @@
 from argparse import ArgumentParser
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from hashlib import sha256
 import json
 import mimetypes
 import os
@@ -1239,6 +1240,25 @@ def create_entry_from_upload(root, fields, files, staging_dir):
     }
 
 
+def submission_guard(root, name, field):
+    key = sha256((name + "\0" + field).encode("utf-8")).hexdigest()
+    return root / ".panel" / ".runtime" / "pending" / (key + ".json")
+
+
+def check_publish_target(root, meta):
+    """Re-read under the run lock, including launches from a stale browser tab."""
+    if meta.get("dryRun") or meta.get("mode") == "draft" or meta.get("action") not in ("publish", "douyin-publish"):
+        return
+    state, name, _ = resolve_entry_folder(root, meta["entryId"])
+    field = "微信视频号" if meta["action"] == "publish" else meta["account"]
+    rows, _ = read_ledger(root)
+    status = rows.get(name, {}).get(field, "").strip()
+    if state == "已经发布" or "未提交" not in status or re.search(r"已排期|已发布|已提交|已发表|不发布|待核验|上传中|发布中|审核中", status):
+        raise ValueError("该账号已有排期、提交记录或未明确标记未提交，已拦截重复发布，请刷新台账")
+    if submission_guard(root, name, field).exists():
+        raise ValueError("已有提交记录待核验，请先核对平台记录，禁止重复发布")
+
+
 def _sync_ledger_after_run(root, rec, log_text):
     """Auto write-back to 发布管理.md and state folder after verified publish completion."""
     if rec.get("synced") or rec.get("dryRun"):
@@ -1309,6 +1329,8 @@ def _sync_ledger_after_run(root, rec, log_text):
                 when = schedule or now_hm
                 update_ledger_row(root, name, updates={acct_label: f"已提交待核验 · {when}（北京时间）"})
                 rec["ledgerSynced"] = True
+            if rec.get("ledgerSynced"):
+                submission_guard(root, name, acct_label).unlink(missing_ok=True)
     except Exception:
         pass
 
@@ -1360,6 +1382,7 @@ def launch_workbench_run(root, wb_dir, meta, ps_args, log_file):
     global CURRENT_RUN, CURRENT_PROC
     with RUN_LOCK:
         check_wechat_window()
+        check_publish_target(root, meta)
         if CURRENT_RUN and CURRENT_RUN["status"] == "running":
             raise RuntimeError(f"已有任务正在运行：{CURRENT_RUN['title'] or CURRENT_RUN['action']}")
         rec = {
@@ -1455,6 +1478,7 @@ def launch_via_bridge(wb_dir, meta, bridge_payload):
         return None
     with RUN_LOCK:
         check_wechat_window()
+        check_publish_target(wb_dir.parent, meta)
         if CURRENT_RUN and CURRENT_RUN["status"] == "running":
             raise RuntimeError(f"已有任务正在运行：{CURRENT_RUN['title'] or CURRENT_RUN['action']}")
         return _start_bridge_run(wb_dir, meta, bridge_payload)
@@ -1648,6 +1672,7 @@ def launch_node_run(root, meta, node_args, log_file, job=None):
     if not node_exe:
         raise ValueError("未找到 Node.js 运行时")
     with RUN_LOCK:
+        check_publish_target(root, meta)
         if CURRENT_RUN and CURRENT_RUN["status"] == "running":
             raise RuntimeError(f"已有任务正在运行：{CURRENT_RUN['title'] or CURRENT_RUN['action']}")
         rec = {
@@ -2168,6 +2193,7 @@ class Panel(BaseHTTPRequestHandler):
                 job_file = jobs_dir / f"{run_id}.json"
                 job_payload = {
                     "accountKey": account_key,
+                    "submissionGuard": str(submission_guard(self.server.pool, name, acct_label)),
                     "expectedLabel": acct_label,
                     "profileDir": str(douyin_profiles_dir() / account_key),
                     "chromeExe": chrome_exe,
