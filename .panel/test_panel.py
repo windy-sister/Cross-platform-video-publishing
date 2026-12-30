@@ -788,6 +788,17 @@ class LedgerAndGuardTests(ExampleAccountTests):
         self.assertEqual(summary["workCount"], 2)
         self.assertEqual(summary["totalPlays"], 1500)
         self.assertEqual(summary["totalLikes"], 80)
+        # Nested build-data.mjs window.DATA schema + ISO timestamp -> Beijing time
+        (board_dir / "data.js").write_text(
+            'window.DATA = {"generatedAt":"2026-12-29T01:59:06.976Z","accounts":[{"name":"视频号甲","works":[{"plays":2400,"likes":90}]}],"douyin":[{}]};',
+            encoding="utf-8",
+        )
+        nested = server.read_analytics_summary(self.tmp / "媒体工作台")
+        self.assertEqual(nested["generatedAt"], "2026-12-29 09:59")
+        self.assertEqual(nested["workCount"], 1)
+        self.assertEqual(nested["douyinWorkCount"], 1)
+        self.assertEqual(nested["totalPlays"], 2400)
+        self.assertEqual(nested["totalLikes"], 90)
         self.assertIsNotNone(server.serve_analytics_asset(self.tmp / "媒体工作台", "/analytics/"))
         self.assertIsNone(server.serve_analytics_asset(self.tmp / "媒体工作台", "/analytics/../../secret.txt"))
 

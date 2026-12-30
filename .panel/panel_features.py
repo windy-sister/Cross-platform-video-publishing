@@ -13,7 +13,9 @@ import re
 
 BEIJING = timezone(timedelta(hours=8))
 ANALYTICS_CSP = (
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "default-src 'self'; "
+    "script-src 'self' 'sha256-lwax6d5KofPnrHCycL5syZMBU8BhE57gxCgBPiBgCiA='; "
+    "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'none'"
 )
 ANALYTICS_ALLOWED_EXTS = {".html", ".css", ".js", ".mjs", ".json", ".svg", ".png", ".ico"}
@@ -211,6 +213,19 @@ def _extract_dashboard_json(raw_js: str):
         return None
 
 
+def _format_generated_at(raw_ts: str) -> str:
+    s = str(raw_ts or "").strip()
+    if not s:
+        return ""
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(BEIJING)
+        return dt.strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return s
+
+
 def read_analytics_summary(wb_dir: Path):
     """Read summary KPIs from 媒体工作台/workspace/可视化看板/data.js if present."""
     board_dir = wb_dir / "workspace" / "可视化看板"
@@ -240,8 +255,14 @@ def read_analytics_summary(wb_dir: Path):
         return summary
 
     accounts = parsed.get("accounts") if isinstance(parsed.get("accounts"), list) else []
-    works = parsed.get("works") if isinstance(parsed.get("works"), list) else []
-    dy_works = parsed.get("douyinWorks") if isinstance(parsed.get("douyinWorks"), list) else []
+    flat_works = parsed.get("works") if isinstance(parsed.get("works"), list) else []
+    nested_works = [w for a in accounts if isinstance(a, dict) for w in (a.get("works") or []) if isinstance(w, dict)]
+    works = flat_works if flat_works else nested_works
+    dy_works = (
+        parsed.get("douyinWorks")
+        if isinstance(parsed.get("douyinWorks"), list)
+        else (parsed.get("douyin") if isinstance(parsed.get("douyin"), list) else [])
+    )
 
     total_plays = 0
     total_likes = 0
@@ -252,7 +273,7 @@ def read_analytics_summary(wb_dir: Path):
 
     summary.update(
         hasData=bool(accounts or works or dy_works),
-        generatedAt=str(parsed.get("generatedAt") or parsed.get("updatedAt") or ""),
+        generatedAt=_format_generated_at(parsed.get("generatedAt") or parsed.get("updatedAt") or ""),
         accountCount=len(accounts),
         workCount=len(works),
         douyinWorkCount=len(dy_works),
@@ -261,8 +282,12 @@ def read_analytics_summary(wb_dir: Path):
         accounts=[
             {
                 "name": str(a.get("name") or a.get("nickname") or ""),
-                "works": int(a.get("workCount") or a.get("count") or 0),
-                "plays": int(a.get("totalPlay") or a.get("plays") or 0),
+                "works": int(a.get("workCount") or a.get("count") or len(a.get("works") or [])),
+                "plays": int(
+                    a.get("totalPlay")
+                    or a.get("plays")
+                    or sum(int(w.get("plays") or w.get("play") or 0) for w in (a.get("works") or []) if isinstance(w, dict))
+                ),
             }
             for a in accounts
             if isinstance(a, dict)
@@ -284,7 +309,10 @@ def serve_analytics_asset(wb_dir: Path, url_path: str):
         return None
     if not candidate.is_file():
         if rel == "data.js":
-            empty_js = b"window.DASHBOARD_DATA = {accounts:[], works:[], douyinWorks:[], generatedAt:''};\n"
+            empty_js = (
+                b"window.DATA = {generatedAt:'', meta:{accountCount:0,workCount:0}, accounts:[], douyin:[]};\n"
+                b"window.DASHBOARD_DATA = window.DATA;\n"
+            )
             return empty_js, "application/javascript; charset=utf-8", ANALYTICS_CSP
         return None
     if candidate.suffix.lower() not in ANALYTICS_ALLOWED_EXTS:

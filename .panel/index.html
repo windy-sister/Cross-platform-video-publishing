@@ -7,8 +7,8 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1">
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
   <link rel="apple-touch-icon" href="/icon.png?v=1">
-  <link rel="stylesheet" href="/panel.css?v=30">
-  <script src="/panel.js?v=45" defer></script>
+  <link rel="stylesheet" href="/panel.css?v=32">
+  <script src="/panel.js?v=46" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -67,25 +67,31 @@
     </section>
     <section class="queue" id="queue" aria-label="作品管理">
       <div class="queue-heading">
-        <h2>作品看板<span id="work-count"></span></h2>
-        <div class="platforms" id="platforms" role="group" aria-label="按平台筛选"></div>
-        <select id="douyin-filter" aria-label="筛选抖音账号" hidden></select>
-        <div class="view-switch" id="view-switch" role="group" aria-label="切换排版视图">
-          <button type="button" data-view="grid" aria-pressed="true" title="海报画廊卡片"><span data-icon="grid"></span><span>画廊</span></button>
-          <button type="button" data-view="table" aria-pressed="false" title="紧凑巡检表格"><span data-icon="table"></span><span>表格</span></button>
-          <button type="button" data-view="schedule" aria-pressed="false" title="14天账号排期矩阵"><span data-icon="clock"></span><span>排期表</span></button>
-          <button type="button" data-view="analytics" aria-pressed="false" title="播放与完播数据复盘"><span data-icon="chart"></span><span>数据复盘</span></button>
+        <div class="queue-top">
+          <h2>作品看板<span id="work-count"></span></h2>
+          <div class="view-switch" id="view-switch" role="group" aria-label="切换排版视图">
+            <button type="button" data-view="grid" aria-pressed="true" title="海报画廊卡片"><span data-icon="grid"></span><span>画廊</span></button>
+            <button type="button" data-view="table" aria-pressed="false" title="紧凑巡检表格"><span data-icon="table"></span><span>表格</span></button>
+            <button type="button" data-view="schedule" aria-pressed="false" title="14天账号排期矩阵"><span data-icon="clock"></span><span>排期表</span></button>
+            <button type="button" data-view="analytics" aria-pressed="false" title="播放与完播数据复盘"><span data-icon="chart"></span><span>数据复盘</span></button>
+          </div>
         </div>
-        <div class="filters">
-          <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="搜索作品或账号 ( / )" aria-label="搜索作品或账号"></label>
-          <select id="sort-select" aria-label="排序方式" title="作品排序方式">
-            <option value="default">默认排序</option>
-            <option value="schedule">近期排期优先</option>
-            <option value="modified">最新修改优先</option>
-            <option value="title">按标题排序</option>
-          </select>
-          <button id="batch-start" class="button" type="button" hidden>批量发布</button>
-          <button id="archive-start" class="button" type="button" hidden>批量归档</button>
+        <div class="queue-toolbar" id="queue-toolbar">
+          <div class="platform-group">
+            <div class="platforms" id="platforms" role="group" aria-label="按平台筛选"></div>
+            <select id="douyin-filter" aria-label="筛选抖音账号" hidden></select>
+          </div>
+          <div class="filters">
+            <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="搜索作品或账号 ( / )" aria-label="搜索作品或账号"></label>
+            <select id="sort-select" aria-label="排序方式" title="作品排序方式">
+              <option value="default">默认排序</option>
+              <option value="schedule">近期排期优先</option>
+              <option value="modified">最新修改优先</option>
+              <option value="title">按标题排序</option>
+            </select>
+            <button id="batch-start" class="button" type="button" hidden>批量发布</button>
+            <button id="archive-start" class="button" type="button" hidden>批量归档</button>
+          </div>
         </div>
       </div>
       <div id="archive-bar" class="archive-bar" hidden>
@@ -184,7 +190,7 @@
         </label>
         <div class="upload-two-col">
           <label class="field">
-            <span class="field-row"><span>视频号短标题（选填，8–16 字）</span><small class="char-counter" id="up-short-count">0 / 8–16</small></span>
+            <span class="field-row"><span>视频号短标题（选填）</span><small class="char-counter" id="up-short-count">0 / 8–16</small></span>
             <input type="text" id="up-short-title" maxlength="16" placeholder="选填，8–16 字符含标点">
           </label>
           <label class="field">

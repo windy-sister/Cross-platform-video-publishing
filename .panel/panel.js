@@ -323,6 +323,8 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) stopP
 function buildWorkMatrix(entry) {
   const wrap = node("div", "work-matrix");
   const overdueSet = new Set((entry.overdueAccounts || []).map(o => o.name));
+  const archived = entry.state === "已经发布";
+  const nowMs = Date.parse(snapshot?.now || "") || Date.now();
   const active = (entry.accounts || []).filter(a => !/不发布|未登记/.test(a.status || ""));
   const list = active.length ? active : (entry.accounts || []).filter(a => !/不发布/.test(a.status || "")).slice(0, 2);
   for (const acct of list) {
@@ -330,9 +332,14 @@ function buildWorkMatrix(entry) {
     const shortName = isWx
       ? (acct.status.match(/^(.+?)\s+(?:未提交|已排期|发布中|审核中|已发布|已发表|已提交|待核验)/)?.[1] || entry.suggestedWechat || "视频号")
       : acct.name.replace(/^抖音\s*/, "");
-    const [label, tone] = summarizeStatus(acct.status || "");
-    const stamp = (acct.status || "").match(/\d{4}-(\d\d-\d\d \d\d:\d\d)/)?.[1] || "";
+    let [label, tone] = summarizeStatus(acct.status || "");
+    const fullStamp = (acct.status || "").match(/(\d{4}-\d\d-\d\d \d\d:\d\d)/)?.[1] || "";
+    const stamp = fullStamp ? fullStamp.slice(5) : "";
     const isOverdue = overdueSet.has(acct.name);
+    if (archived && label === "已排期" && fullStamp && batchMillis(fullStamp) <= nowMs) {
+      label = "已发布";
+      tone = "done";
+    }
     let shortState = label;
     if (isOverdue) shortState = "已到点" + (stamp ? " " + stamp.slice(0, 5) : "");
     else if (label === "已排期" && stamp) shortState = stamp;
@@ -523,6 +530,8 @@ function renderQueue() {
   const worksEl = byId("works");
   const schedEl = byId("schedule-board");
   const anaEl = byId("analytics-board");
+  const toolbarEl = byId("queue-toolbar");
+  if (toolbarEl) toolbarEl.hidden = activeView === "analytics";
   worksEl.dataset.layout = activeView === "table" ? "table" : "grid";
   worksEl.hidden = activeView === "schedule" || activeView === "analytics";
   schedEl.hidden = activeView !== "schedule";
@@ -2566,11 +2575,17 @@ function renderScheduleMatrix() {
       if (m && !/不发布|未登记/.test(m[1])) wxNames.add(m[1]);
     }
   }
-  const columns = [
+  const allColumns = [
     ...dyCols.map(name => ({ key: name, label: name, dy: true })),
     ...(wxNames.size ? [...wxNames].map(name => ({ key: "wx:" + name, label: "视频号 · " + name, wxName: name, dy: false }))
       : [{ key: "wx:", label: "微信视频号", wxName: "", dy: false }]),
   ];
+  const dyPicked = selectedDouyin();
+  const columns = allColumns.filter(col => {
+    if (activePlatform === "wechat") return !col.dy;
+    if (activePlatform === "douyin") return col.dy && (!dyPicked || col.label === dyPicked);
+    return true;
+  });
 
   // 收集所有排期与当日已发布记录
   const eventsByCell = new Map();
@@ -2586,16 +2601,19 @@ function renderScheduleMatrix() {
       let colKey = acct.name;
       if (acct.name === "微信视频号") {
         const prefix = st.match(/^(.+?)\s+(?:已排期|已发布|已发表|待核验)/)?.[1] || entry.suggestedWechat || "";
-        colKey = columns.some(c => c.key === "wx:" + prefix) ? "wx:" + prefix : (columns.find(c => !c.dy)?.key || "wx:");
+        colKey = allColumns.some(c => c.key === "wx:" + prefix) ? "wx:" + prefix : (allColumns.find(c => !c.dy)?.key || "wx:");
       }
-      const isOverdue = overdueLookup.has(entry.id + "|" + acct.name);
+      if (!columns.some(c => c.key === colKey)) continue;
+      const itemMs = batchMillis(dateStr + " " + hm);
+      const isDone = entry.state === "已经发布" || (/已发布|已发表/.test(st) && !st.includes("待核验"));
+      const isOverdue = !isDone && (overdueLookup.has(entry.id + "|" + acct.name) || (st.includes("已排期") && Number.isFinite(itemMs) && itemMs <= nowMs));
       if (isOverdue && dateStr < todayStr) overdueDates.add(dateStr);
       const cellKey = dateStr + "|" + colKey;
       if (!eventsByCell.has(cellKey)) eventsByCell.set(cellKey, []);
       eventsByCell.get(cellKey).push({
         entry,
         hm,
-        done: /已发布|已发表/.test(st) && !st.includes("待核验"),
+        done: isDone,
         overdue: isOverdue,
         raw: st,
       });
@@ -2684,7 +2702,9 @@ async function renderAnalyticsBoard(forceReload = false) {
   const titleWrap = node("div");
   titleWrap.append(
     node("strong", "", "多账号内容数据复盘中心"),
-    node("p", "muted", summary.generatedAt ? `最近采集更新：${summary.generatedAt}` : "支持本机一键采集微信视频号播放量、完播率与互动表现")
+    node("p", "muted", summary.hasData
+      ? (summary.generatedAt ? `最近采集更新：${summary.generatedAt}（北京时间）` : "已加载本地复盘数据")
+      : "当前尚未采集视频号作品表现，可点击右侧「一键采集最新视频号数据」同步线上数据")
   );
   const btnRow = node("div", "overdue-bar-actions");
   const collectBtn = control("一键采集最新视频号数据", "button primary", async () => {
