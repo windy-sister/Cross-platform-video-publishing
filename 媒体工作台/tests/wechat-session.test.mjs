@@ -60,12 +60,17 @@ test('视频号三次独立任务复用同一个离线窗口，防止串号和�
   t.after(()=>ctx.close().catch(()=>{}));
   const page=ctx.pages()[0];
   const url='https://channels.weixin.qq.com/platform';
-  let checks=0;
-  await ctx.route('**/*',route=>{
+  let checks=0,navigate=false;
+  await ctx.route('**/*',async route=>{
     const address=route.request().url();
     if (address===url) return route.fulfill({contentType:'text/html',body:'<main>Offline</main>'});
     if (address==='https://channels.weixin.qq.com/cgi-bin/mmfinderassistant-bin/auth/auth_data') {
       checks++;
+      if (navigate) {
+        navigate=false;
+        await page.reload({waitUntil:'domcontentloaded'});
+        return route.abort().catch(()=>{});
+      }
       return route.fulfill({json:{errCode:0,data:{finderUser:{nickname:'test'}}}});
     }
     return route.abort();
@@ -103,7 +108,12 @@ test('视频号三次独立任务复用同一个离线窗口，防止串号和�
   await run('middle');
   assert.equal(await page.evaluate(()=>window.unchanged),true);
   assert.equal(checks,2);
+  // 授权回跳发生在检查身份期间，脚本应重新读取新页面而非重新登录。
+  navigate=true;
+  await promisify(execFile)(process.execPath,[path.join(root,'auth-check.mjs'),String(port),'test'],
+    {windowsHide:true,timeout:8000});
+  assert.equal(checks,4);
   const closed=ctx.waitForEvent('close',{timeout:18000});
   await Promise.all([run('last'),closed]);
-  assert.equal(checks,4);
+  assert.equal(checks,6);
 });

@@ -9,6 +9,59 @@ import path from 'node:path';
 import os from 'node:os';
 import {chooseAccount,accountPanel,readIdentity,logoutMismatch} from '../tools/sph/account-panel.mjs';
 
+test('退出后旧 frame 失效会重新定位，退出与确认均只点击一次',async()=>{
+  let exits=0,confirms=0,reads=0;
+  const url=()=>'https://channels.weixin.qq.com/platform';
+  const locator=(count,click)=>({filter(){return this;},count,click,evaluateAll:async()=>[]});
+  const frame={
+    url,
+    locator:sel=>{
+      if (sel.includes('input[type=file]')) return {evaluateAll:async()=>false};
+      if (!sel.startsWith('dialog,')) return locator(async()=>0);
+      return {...locator(async()=>1),innerText:async()=>'确定退出登录？',
+        getByText:()=>locator(async()=>1,async()=>{
+          confirms++;
+          throw Error('locator.click: Frame was detached');
+        })};
+    },
+    getByText:pattern=>locator(async()=>pattern.test('退出登录')?1:0,async()=>{exits++;})
+  };
+  const page={
+    url,frames:()=>[frame],on(){},off(){},isClosed:()=>false,
+    evaluate:async()=>confirms?'':'原账号',
+    getByText:()=>locator(async()=>{
+      if (!reads++) throw Error('locator.count: Frame was detached');
+      return confirms?1:0;
+    })
+  };
+  assert.equal(await logoutMismatch(page,'目标账号',{timeout:3000}),'signed-out');
+  assert.deepEqual([exits,confirms,reads],[1,1,3]);
+  exits=confirms=0;
+  page.evaluate=async()=>{
+    if (confirms) throw Error('身份请求失败');
+    return '原账号';
+  };
+  await assert.rejects(logoutMismatch(page,'目标账号',{timeout:3000}),/身份请求失败/);
+  assert.deepEqual([exits,confirms],[1,1]);
+});
+
+test('点击选号触发页面回跳，仅以目标身份确认，不重复选号',async()=>{
+  let clicks=0,identity='目标';
+  const exact={filter(){return this;},count:async()=>1,click:async()=>{
+    clicks++;
+    throw Error('locator.click: Frame was detached');
+  }};
+  const rows={filter(){return this;},evaluateAll:async()=>[{i:0,name:'目标'}],
+    nth:()=>({getByText:()=>exact})};
+  const page={isClosed:()=>false,evaluate:async()=>identity,
+    frames:()=>[{url:()=>'https://channels.weixin.qq.com/platform',locator:()=>rows}]};
+  assert.equal(await chooseAccount(page,'目标'),'selected');
+  assert.equal(clicks,1);
+  identity='旧账号';
+  await assert.rejects(chooseAccount(page,'目标'),/仍未确认目标视频号/);
+  assert.equal(clicks,2);
+});
+
 test('视频号 · 离线切换、同名拦截、身份复核和未保存作品保护',async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'switch-test-'));
   const context=await chromium.launchPersistentContext(dir,{

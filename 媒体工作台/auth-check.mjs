@@ -21,13 +21,25 @@ async function main() {
   await send('Runtime.enable');
   const expr = `(async () => {
     try {
+      if (location.origin !== 'https://channels.weixin.qq.com') return '{}';
       const resp = await fetch('/cgi-bin/mmfinderassistant-bin/auth/auth_data', { method:'POST', credentials:'include', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ timestamp:String(Date.now()), _log_finder_uin:'', _log_finder_id:'', rawKeyBuff:'', pluginSessionId:null, scene:7, reqScene:7 }) });
       const j = await resp.json();
       return JSON.stringify({ errCode:j.errCode, finder: j.data && j.data.finderUser ? j.data.finderUser.nickname : null, user: j.data && j.data.userAttr ? j.data.userAttr.nickname : null });
     } catch (e) { return JSON.stringify({ err: String(e) }); }
   })()`;
-  const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
-  ws.close();
+  // 快捷登录回跳会销毁旧执行上下文。只重读当前标签页身份，绝不重发登录动作。
+  let r;
+  try {
+    for (let attempt=0;;attempt++) {
+      try {
+        r=await send('Runtime.evaluate', { expression:expr, returnByValue:true, awaitPromise:true });
+        break;
+      } catch (err) {
+        if (attempt>=3 || !/cannot find context|execution context was destroyed|inspected target navigated/i.test(err.message)) throw err;
+        await sleep(250);
+      }
+    }
+  } finally { ws.close(); }
   const who = JSON.parse((r.result && r.result.value) || '{}');
   console.log(`AUTH ${JSON.stringify(who)}`);
   if (who.errCode !== 0 || !who.finder) process.exit(3);
