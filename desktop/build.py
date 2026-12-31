@@ -57,7 +57,7 @@ def stage_sources(stage):
         if not name:
             continue
         if path.parent == Path(".panel"):
-            allowed = path.name in {"covers.py", "init_pool.py", "panel_features.py", "server.py",
+            allowed = path.name in {"covers.py", "init_pool.py", "panel_features.py", "server.py", "collection_queue.py",
                                     "douyin-accounts.example.json", "index.html", "panel.css",
                                     "panel.js", "favicon.ico", "favicon.svg", "icon.png"} or path.match("douyin_*.mjs")
         elif path.parent == Path(MEDIA):
@@ -70,7 +70,7 @@ def stage_sources(stage):
         if allowed:
             copy_file(ROOT / path, stage / path)
     # Include collection modules referenced by local changes before they are tracked.
-    for module in ("video-insights.mjs", "wechat-insights.mjs"):
+    for module in ("video-insights.mjs", "wechat-insights.mjs", "insight-store.mjs"):
         source = ROOT / MEDIA / module
         if source.is_file():
             copy_file(source, stage / MEDIA / module)

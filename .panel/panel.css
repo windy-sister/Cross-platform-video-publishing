@@ -862,6 +862,10 @@ html[data-theme=dark] .work .button.primary {background:#71e0d4;box-shadow:none}
 .dash-note,.rank-info small,#dash-count {font-size:12px;color:var(--muted);font-weight:400}
 .dash-head p {margin-top:5px}
 .dash-tools {flex-wrap:wrap}
+.dash-auto,.trend-tools {display:flex;gap:7px;align-items:center}
+.dash-auto {font-size:13px;color:var(--muted);cursor:pointer;white-space:nowrap}
+#dash-auto {width:15px;height:15px;accent-color:var(--accent);margin:0}
+.trend-tools {flex-wrap:wrap;max-width:100%}
 #analytics-board select {font-size:13px;padding:8px 12px;min-height:36px;border:1px solid var(--line);border-radius:9px;background:var(--surface);cursor:pointer}
 #dash-account {max-width:230px}
 #dash-collect {background:linear-gradient(110deg,#79f4d4,#7ddcff);color:#062128;min-width:136px;min-height:38px;

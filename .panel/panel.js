@@ -759,7 +759,9 @@ function renderWorkbenchBanner() {
   banner.dataset.failed = String(run.status === "failed");
   const entry = snapshot?.entries.find(e => e.id===run.entryId || e.name===run.entryId?.split("/")[1]);
   const topRow = node("div", "wb-banner-top");
-  const summaryText = run.action === "collect"
+  const summaryText = run.mode==="incremental" ?
+    (running ? "后台更新中 · "+run.account+" · 可关闭工作台网页" : run.status==="completed" ? "数据已更新" :
+      run.status==="cancelled" ? "更新已停止 · 已保留进度" : "部分账号未完成 · 请查看账号概览") : run.action === "collect"
     ? (running ? "正在采集 · "+run.account : run.status === "completed" ? "采集完成 · "+run.account : "采集未完成 · "+run.account+" · 请核对登录状态或作品列表")
     : [entry?.title,run.account,taskMessage(run)].filter(Boolean).join(" · ");
   topRow.append(node("span","",summaryText));
@@ -770,7 +772,7 @@ function renderWorkbenchBanner() {
   }
   if (!running) topRow.append(control("关闭","text-button",()=>{hiddenRun=run.id;banner.hidden=true;}));
   else if (run.canCancel) topRow.append(control("停止","text-button",async()=>{
-    if (!window.confirm("停止当前任务？已经提交的内容不会撤回。")) return;
+    if (!window.confirm(run.mode==="incremental"?"停止更新并关闭自动更新？下次会接着读取未完成的作品。":"停止当前任务？已经提交的内容不会撤回。")) return;
     try {
       await postWorkbench("/api/run/cancel",{});
       await fetchWorkbenchStatus();
@@ -803,7 +805,7 @@ async function fetchWorkbenchStatus() {
     renderWorkbenchBanner();
     updateCollection(workbench.activeRun);
     const running = workbench.activeRun?.status === "running";
-    if (running && !wbPollTimer && !collecting) {
+    if (running && !wbPollTimer) {
       wbPollTimer = setInterval(fetchWorkbenchStatus, 1500);
     } else if (!running && wbPollTimer) {
       clearInterval(wbPollTimer);
@@ -2860,15 +2862,53 @@ function dashNotice(text) {
 function dashSelection() {
   return dashboard.accounts.filter(a=>!dashAccount.value || dashKey(a)===dashAccount.value);
 }
+const autoUpdate=byId("dash-auto");
+let lastPulse=0,changingPlan=false;
 function updateCollection(run) {
-  dashButton.disabled=collecting || !dashboard.accounts.length || !workbench || sending || batchRunning || run?.status==="running";
-  dashButton.lastElementChild.textContent=collecting || (run?.action==="collect" && run.status==="running")?
-    "正在采集…":dashAccount.value?"采集数据":"采集全部账号";
-  if (run?.action==="collect" && run.status!=="running" && lastCollection!==run.id && !collecting) {
-    lastCollection=run.id;
-    loadDashboard();
+  if (!changingPlan) {
+    autoUpdate.disabled=!workbench;
+    autoUpdate.checked=!!workbench?.autoUpdate;
   }
+  const running=run?.status==="running";
+  dashButton.disabled=collecting || !dashboard.accounts.length || !workbench || sending || batchRunning || running;
+  dashButton.lastElementChild.textContent=collecting || (run?.action==="collect" && running)?
+    "正在更新…":dashAccount.value?"更新账号":"一键更新";
+  if (run?.action!=="collect") return;
+  const entries=Object.entries(run.collection||{});
+  const token=run.id+run.status;
+  if (lastCollection===token && (!running || Date.now()-lastPulse<6000)) return;
+  lastPulse=Date.now();
+  lastCollection=token;
+  collectionResults.clear();
+  for (const [key,item] of entries) collectionResults.set(key,item.state);
+  if (entries.length) {
+    const details=entries.map(([,item])=>item);
+    const active=details.filter(i=>i.state==="采集中");
+    const done=details.filter(i=>i.state==="已更新").length;
+    const added=details.reduce((n,i)=>n+(i.added||0),0);
+    const failed=details.filter(i=>i.state!=="已更新");
+    const message=running?active.map(i=>i.label+" · "+(i.progress||"核对账号中")).join("　"):
+      run.status==="cancelled"?"已保留进度，下次更新时继续":
+      failed.length?failed.map(i=>i.label+" · "+i.state).join("　")+"。请检查登录状态或网络，自动更新已暂停":
+      "已更新 "+done+" 个账号的作品数据";
+    dashNotice(message+(added?" · 新读取 "+added+" 条收到的评论":""));
+  }
+  if (!running || entries.length) loadDashboard();
 }
+autoUpdate.onchange=async()=>{
+  const enabled=autoUpdate.checked;
+  if (enabled && !confirm("每 30 分钟检查全部账号，可能打开浏览器并切换视频号。关闭网页后仍会继续，退出工作台服务后暂停。开启自动更新？")) {
+    autoUpdate.checked=false;return;
+  }
+  changingPlan=true;
+  autoUpdate.disabled=true;
+  try {
+    const data=await postWorkbench("/api/analytics/schedule",{enabled});
+    workbench.autoUpdate=!!data.enabled;
+    dashNotice(data.enabled?"每 30 分钟检查全部账号，明细按需更新":"自动更新已关闭");
+  } catch (err) {dashNotice(err.message);}
+  finally {changingPlan=false;updateCollection(workbench?.activeRun);}
+};
 async function loadDashboard() {
   const version=++dashVersion;
   try {
@@ -2890,58 +2930,19 @@ async function loadDashboard() {
 
 dashButton.onclick=async()=>{
   if (dashButton.disabled || collecting || batchRunning || sending || autoStarting) return;
-  const selected=dashSelection();
   collecting=true;
-  for (const a of selected) collectionResults.delete(dashKey(a));
   dashAccount.disabled=true;
   updateCollection(workbench?.activeRun);
-  const failed=[],partial=[];
-  let current;
   try {
-    for (const [i,a] of selected.entries()) {
-      current=dashKey(a);
-      collectionResults.set(current,"采集中");
-      renderDashboard();
-      dashNotice("正在采集 "+(i+1)+" / "+selected.length+" · "+dashLabel(a)+"，请保持工作台打开");
-      const dy=a.platform==="douyin";
-      const job=await postWorkbench(dy?"/api/douyin/collect":"/api/workbench/collect",dy?{accountKey:a.key}:{accounts:a.key});
-      if (!job.id) throw Error("任务未启动，请刷新重试");
-      let run;
-      do {
-        if (!await fetchWorkbenchStatus()) throw Error("未能读取采集进度，已暂停后续账号");
-        run=workbench.activeRun;
-        if (run?.id!==job.id) throw Error("任务已变更，已停止后续采集");
-        if (run.status==="running") {
-          const progress=(run.logTail||"").match(/(?:读取评论与留存|读取视频号评论) \d+ \/ \d+(?: · 本条已读 \d+ 条评论)?|已读取 \d+ 条作品/g)?.at(-1);
-          if (progress) dashNotice("正在采集 "+(i+1)+" / "+selected.length+" · "+dashLabel(a)+" · "+progress);
-          await new Promise(resolve=>setTimeout(resolve,1500));
-        }
-      } while (run.status==="running");
-      lastCollection=run.id;
-      collectionResults.set(current,run.status==="completed"?"已更新":run.status==="cancelled"?"已停止":"采集失败");
-      if (run.status==="cancelled") {dashNotice("采集已停止");return;}
-      if (run.status!=="completed") {
-        const message=(run.logTail||"").match(/\[ERROR\]\s*([^\r\n]{1,100})/)?.[1];
-        failed.push(dashLabel(a)+(message?" · "+message:""));
-        if (/安全验证|滑块|身份验证/.test(run.logTail||"")) break;
-      }
-      if (!await loadDashboard()) throw Error("未能更新看板，请刷新后核对采集结果");
-      const result=dashboard.accounts.find(acct=>dashKey(acct)===current);
-      if (run.status==="completed" && result?.commentState==="partial") {
-        partial.push(dashLabel(a));
-        collectionResults.set(current,"部分评论");
-      }
-    }
-    dashNotice((failed.length?"未完成采集，请核对账号或平台提示："+failed.join("；"):"已更新 "+selected.length+" 个账号的作品数据")+
-      (partial.length?" · 部分评论未取得："+partial.join("、"):""));
-  } catch (error) {
-    if (current) collectionResults.set(current,"未完成");
-    dashNotice(error.message);
-  }
+    const job=await postWorkbench("/api/analytics/update",{account:dashAccount.value});
+    if (!job.id) throw Error("任务未启动，请刷新重试");
+    dashNotice("后台任务已启动，可以关闭工作台网页");
+    if (!await fetchWorkbenchStatus()) dashNotice("后台更新已启动，暂时无法读取进度");
+  } catch (error) {dashNotice(error.message);}
   finally {
     collecting=false;
     dashAccount.disabled=false;
-    if (dashboard.today) renderDashboard();
+    updateCollection(workbench?.activeRun);
   }
 };
 
@@ -3002,8 +3003,9 @@ function renderDashboard() {
     badge.append(icon(a.platform==="wechat"?"camera":"music"));
     button.append(badge,node("span","acct-name",a.name.replace(/^抖音\s*/,"")),node("span","dash-note",a.updated?items.length+" 条":"未采集"),
       node("b","",metric(sumMetric(items,"plays"))));
-    if (collectionResults.has(key)) {
-      const result=collectionResults.get(key);
+    if (collectionResults.has(key) || a.incomplete) {
+      let result=collectionResults.get(key)||"待续采";
+      if (result==="已更新" && a.commentState==="partial") result="部分评论";
       button.querySelector(".dash-note").textContent=result;
       button.dataset.result=result;
     }
@@ -3017,10 +3019,17 @@ function renderTrend(works) {
   const days=Number(byId("dash-days").value);
   const end=Date.parse(dashboard.today+"T00:00:00Z");
   const dates=Array.from({length:days},(_,i)=>new Date(end-(days-1-i)*86400000).toISOString().slice(0,10));
-  const values=dates.map(d=>sumMetric(works.filter(w=>w.date.startsWith(d)),"plays")||0);
+  const field=byId("dash-trend").value,history=field!=="release";
+  const accounts=dashSelection();
+  byId("trend-note").textContent=history?"连续两天已发布作品累计值之差，缺少完整记录的日期留空":"按发布日期汇总作品的累计播放量";
+  const values=dates.map(d=>{
+    if (!history) return sumMetric(works.filter(w=>w.date.startsWith(d)),"plays")||0;
+    const deltas=accounts.map(a=>a.history?.find(day=>day.date===d)?.[field]);
+    return deltas.length && deltas.every(Number.isFinite)?deltas.reduce((a,b)=>a+b,0):null;
+  });
   area.replaceChildren();
-  if (!works.some(w=>w.date>=dates[0] && Number.isFinite(w.plays))) {
-    area.append(node("p","dash-empty","所选时段暂无播放数据"));return;
+  if (history?!values.some(Number.isFinite):!works.some(w=>w.date>=dates[0] && Number.isFinite(w.plays))) {
+    area.append(node("p","dash-empty",history?"暂无连续两天的完整记录，或平台未提供该指标":"所选时段暂无播放数据"));return;
   }
   const svgNode=(tag,attrs)=>{
     const el=document.createElementNS("http://www.w3.org/2000/svg",tag);
@@ -3031,31 +3040,34 @@ function renderTrend(works) {
   const gradient=svgNode("linearGradient",{id:"trend-fill",x2:0,y2:1});
   for (const [offset,opacity] of [[0,.36],[1,.01]]) gradient.append(svgNode("stop",{offset,"stop-color":"currentColor","stop-opacity":opacity}));
   svg.append(gradient);
-  const peak=Math.max(1,...values),unit=10**Math.floor(Math.log10(peak/4)),max=Math.ceil(peak/4/unit)*unit*4;
+  const high=Math.max(1,...values),low=Math.min(0,...values);
+  const unit=10**Math.floor(Math.log10((high-low)/4)),min=Math.floor(low/unit)*unit;
+  const stepY=Math.ceil((high-min)/4/unit)*unit;
+  const yPos=v=>1-(v-min)/(stepY*4);
   for (let i=0;i<=4;i++) {
     svg.append(svgNode("path",{d:"M0 "+(45*i)+"h640",stroke:"var(--line)","stroke-dasharray":"4 5"}));
-    const tick=node("span","dash-y",metric(Math.round(max*(4-i)/4)));
+    const tick=node("span","dash-y",metric(Number((min+stepY*(4-i)).toFixed(2))));
     tick.style.top=i*25+"%";
     area.append(tick);
   }
-  const points=values.map((v,i)=>[640*i/(days-1),180*(1-v/max)]);
-  const d="M"+points.join(" L");
-  svg.append(svgNode("path",{d:d+" L640 180H0Z",fill:"url(#trend-fill)"}),
-    svgNode("path",{d,fill:"none",stroke:"currentColor","stroke-width":2.5,"stroke-linejoin":"round","vector-effect":"non-scaling-stroke"}));
+  const d=values.map((v,i)=>v==null?"":(values[i-1]==null?"M":"L")+640*i/(days-1)+" "+180*yPos(v)).join(" ");
+  if (!history) svg.append(svgNode("path",{d:d+" L640 180H0Z",fill:"url(#trend-fill)"}));
+  svg.append(svgNode("path",{d,fill:"none",stroke:"currentColor","stroke-width":2.5,"stroke-linejoin":"round","vector-effect":"non-scaling-stroke"}));
   area.append(svg);
   const tip=node("span","dash-tip");
   tip.hidden=true;
   const step=days===30?5:days===14?2:1;
   dates.forEach((date,i)=>{
-    const x=100*i/(days-1),y=100*(1-values[i]/max);
+    const x=100*i/(days-1),y=100*yPos(values[i]);
     if ((i%step===0 && i<days-step) || i===days-1) {
       const tick=node("span","dash-x",date.slice(5).replace("-","/"));
       tick.style.left=x+"%";
       area.append(tick);
     }
+    if (values[i]==null) return;
     const dot=control("","dash-dot",()=>show());
     dot.style.left=x+"%";dot.style.top=y+"%";
-    const text=date.slice(5)+" · "+metric(values[i])+" 次播放";
+    const text=date.slice(5)+" · "+metric(values[i])+({plays:" 次播放",interactions:" 次互动",follows:" 位粉丝"}[field]||" 次播放");
     dot.setAttribute("aria-label",text);
     function show(){
       tip.textContent=text;tip.hidden=false;
@@ -3148,7 +3160,7 @@ function renderRanking(rows) {
     list.append(row);
   }
 }
-for (const id of ["dash-account","dash-scope","dash-days","dash-order"]) byId(id).onchange=()=>{
+for (const id of ["dash-account","dash-scope","dash-trend","dash-days","dash-order"]) byId(id).onchange=()=>{
   if (!dashboard.today) return;
   if (id==="dash-order" && metricView==="plays" && rateFields.some(([key])=>key===byId(id).value)) {
     const value=byId(id).value;

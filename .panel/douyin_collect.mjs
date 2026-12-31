@@ -1,5 +1,6 @@
 // 只读作品管理页。以实际展示的卡片为准，只用同一页返回的作品统计补齐被缩写的数字。
 import {assertCreatorReady, MANAGE_URL, readWorkResults} from './douyin_publish.mjs';
+import {syncDetails} from '../媒体工作台/insight-store.mjs';
 import {commentRecord,douyinMetrics,localTime,numeric,percent,retention3} from '../媒体工作台/video-insights.mjs';
 
 function number(value) {
@@ -79,7 +80,10 @@ export async function collectDouyin(page,log=()=>{},deep=false) {
       if (view.state==='error') throw Error('抖音作品列表加载失败');
       if (view.state==='empty' && !seen.size) {
         emptySince ||= Date.now();
-        if (Date.now()-emptySince>1500) return [];
+        if (Date.now()-emptySince>1500) {
+          if (deep?.directory) await syncDetails({...deep,works:[],targets:[],log});
+          return [];
+        }
       } else emptySince=0;
       if (['more','end'].includes(view.state)) {
         const cards=await page.evaluate(readCards);
@@ -124,6 +128,13 @@ export async function collectDouyin(page,log=()=>{},deep=false) {
           if (!works.some(w=>w.plays!==null)) throw Error('抖音未识别到播放数据，保留上次采集');
           if (deep) {
             page.off('response',listener);
+            if (deep.directory) {
+              const ids=new Set(targets.map(t=>t.author).filter(Boolean));
+              if (ids.size>1) throw Error('作品归属不一致，已停止采集');
+              await syncDetails({...deep,identity:[...ids][0]||'',works,targets,log,
+                read:(target,progress)=>readDouyinDetails(page,target,progress)});
+              return works;
+            }
             for (const [i,target] of targets.entries()) {
               const progress='读取评论与留存 '+(i+1)+' / '+targets.length;
               log(progress);
@@ -158,7 +169,7 @@ async function getDetail(page,path,params) {
   try {
     return await Promise.race([
       requestDetail(page,path,params),
-      new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('抖音读取超时，保留上次采集')),20000);})
+      new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Object.assign(Error('抖音读取超时，保留上次采集'),{recoverable:true})),20000);})
     ]);
   } finally {clearTimeout(timeout);}
 }
@@ -179,7 +190,8 @@ async function requestDetail(page,path,params) {
   if (result?.status===429 || /频繁|限流/.test(json?.status_msg)) throw Error('抖音请求频繁，已停止，请稍后采集');
   if ([401,403].includes(result?.status) || /登录|验证|滑块|verify|captcha/i.test(json?.status_msg) || json?.verify_center_decision_conf)
     throw Error('抖音需要登录或安全验证，已停止采集');
-  if (!json || Number(json.status_code)!==0) throw Error('抖音明细未正常返回，已停止并保留上次采集');
+  if (!json || Number(json.status_code)!==0) throw Object.assign(Error('抖音明细未正常返回，保留上次采集'),
+    {recoverable:!result || result.status>=500 || result.status===404});
   return json;
 }
 

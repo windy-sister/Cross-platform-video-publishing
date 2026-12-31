@@ -640,9 +640,11 @@ async function cmdCollect(accountKey,profileDir,chromeExe,label,folder) {
     await assertCreatorReady(page);
     await verifyCreatorName(page,'',label);
     tab=await page.context().newPage();
-    const works=await collectDouyin(tab,log,true);
-    await assertCreatorReady(tab);
-    await verifyCreatorName(tab,'',label);
+    const works=await collectDouyin(tab,log,{
+      directory:path.resolve(folder,'../..'),platform:'douyin',key:accountKey,label,
+      snapshot:path.join(folder,'data.json'),
+      verify:async()=>{await assertCreatorReady(tab);await verifyCreatorName(tab,'',label);}
+    });
     fs.mkdirSync(folder,{recursive:true});
     const temp=path.join(folder,'data.tmp');
     fs.writeFileSync(temp,JSON.stringify({account:{key:accountKey,label},works,insightsVersion:1}));

@@ -183,24 +183,30 @@ const works = posts.map((it) => ({
   favs: numeric(rf(it, 'favCount', 'fav_count')),
   ...wechatMetrics(it),
   yesterday: int(rf(it, 'yesterdayReadCount', 'yesterday_read_count')),
-  followGain: int(rf(it, 'followCount', 'follow_count')),
+  followGain: numeric(rf(it, 'followCount', 'follow_count')),
   followLoss: int(rf(it, 'cancelFollowCount', 'cancel_follow_count')),
   status: it.status === 1 || it.status === undefined ? '正常' : String(it.status),
   visibility: it.visibleType === 1 || it.visibleType === undefined ? '公开' : String(it.visibleType),
 }));
 
-if (args.includes('--insights')) {
-  const {collectWechatInsights}=await import('./wechat-insights.mjs');
-  try {await collectWechatInsights(evalIn,posts,works,who,T);}
-  catch {T('未读取全部评论，请检查视频号助手评论管理页面');}
-  const after=await pageAuth(chosenPage);
-  if (!after || after.finder!==who.finder || after.finderId!==who.finderId) throw Error('评论采集后账号未确认，未写入数据');
-}
 const safe = (s) => String(s || 'unknown').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60);
 // 用本机本地日期（北京时间）分目录；以前用 UTC，北京时间 0-8 点采集会落进前一天
 const day = (() => { const d = new Date(); const p = (x) => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; })();
 const dir = path.join(OUT_ROOT, safe(who.finder), day);
 fs.mkdirSync(dir, { recursive: true });
+
+if (args.includes('--insights')) {
+  const {collectWechatInsights}=await import('./wechat-insights.mjs');
+  const {syncDetails}=await import('./insight-store.mjs');
+  await syncDetails({directory:path.basename(OUT_ROOT)==='sph'?path.dirname(OUT_ROOT):OUT_ROOT,platform:'wechat',key:who.finder,label:who.finder,
+    identity:who.finderId,snapshot:path.join(dir,'data.json'),works,log:T,
+    targets:works.map((work,i)=>({work,post:posts[i]})).filter(t=>!t.work.scheduled && t.work.comments>0),
+    verify:async()=>{
+      const after=await pageAuth(chosenPage);
+      if (!after || after.finder!==who.finder || after.finderId!==who.finderId) throw Error('视频号身份已变化，停止采集');
+    },
+    read:({work,post},progress)=>collectWechatInsights(evalIn,[post],[work],who,()=>{},progress)});
+}
 
 // 合并同一天已有快照：单次采集可能只抓到第一页，不能把之前扩展/分页采到的作品覆盖掉
 let existingWorks = [];

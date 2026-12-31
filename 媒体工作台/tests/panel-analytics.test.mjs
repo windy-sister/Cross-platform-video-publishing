@@ -9,6 +9,7 @@ import {chromium} from 'playwright-core';
 import {collectDouyin,readDouyinDetails} from '../../.panel/douyin_collect.mjs';
 import {percent,retention3,wechatMetrics,douyinMetrics} from '../video-insights.mjs';
 import {collectWechatInsights} from '../wechat-insights.mjs';
+import {syncDetails,intervalFor,priority} from '../insight-store.mjs';
 import {MANAGE_URL} from '../../.panel/douyin_publish.mjs';
 
 async function offline(t) {
@@ -27,12 +28,12 @@ test('进入只读看板，按账号或全部采集，排除定时作品，失�
   const calls=[];
   let activeRun,failed=false;
   const accounts=[
-    {platform:'wechat',key:'甲',name:'甲',updated:'2026-12-10 09:10',works:[
+    {platform:'wechat',key:'甲',name:'甲',updated:'2026-12-10 09:10',history:[{date:'2026-12-10',plays:55}],works:[
       {title:'平台作品',published:true,plays:110,date:'2026-12-10',comments:2,interaction:8.17,completion:32.1,
         play3s:61.2,threads:[{text:'很有意思',date:'2026-12-10',author:'测试读者',mine:false},
           {text:'收到，谢谢',date:'2026-12-11',author:'甲',mine:true}]},
       {title:'定时作品',published:false,plays:0,date:'2026-12-12',status:'已定时'}]},
-    {platform:'douyin',key:'demo',name:'抖音 示例',updated:'',works:[]}
+    {platform:'douyin',key:'demo',name:'抖音 示例',updated:'',works:[],history:[{date:'2026-12-10',plays:23}]}
   ];
   const panel=path.resolve(import.meta.dirname,'../../.panel');
   await page.route('**/*',route=>{
@@ -40,8 +41,10 @@ test('进入只读看板，按账号或全部采集，排除定时作品，失�
     const json=data=>route.fulfill({json:data});
     if (req.method()==='POST') {
       calls.push([url,req.postDataJSON()]);
-      activeRun={id:'test'+calls.length,action:'collect',status:failed?'failed':'completed',account:'示例'};
-      if (!failed && url==='/api/douyin/collect') {
+      const keys=req.postDataJSON().account?[req.postDataJSON().account]:['wechat/甲','douyin/demo'];
+      activeRun={id:'test'+calls.length,action:'collect',mode:'incremental',status:failed?'failed':'completed',account:'示例',
+        collection:Object.fromEntries(keys.map(key=>[key,{label:key,state:failed?'采集失败':'已更新'}]))};
+      if (!failed && keys.includes('douyin/demo')) {
         accounts[1].updated='2026-12-10 10:00';
         accounts[1].works=[{title:'新数据',date:'2026-12-10',published:true,plays:333}];
       }
@@ -59,6 +62,10 @@ test('进入只读看板，按账号或全部采集，排除定时作品，失�
   assert.deepEqual(calls,[]);
   assert.doesNotMatch(await page.innerText('#dash-list'),/定时作品/);
   assert.match(await page.innerText('#dash-rates'),/32\.10%/);
+  await page.selectOption('#dash-trend','plays');
+  assert.equal(await page.locator('.dash-dot').count(),1);
+  assert.match(await page.locator('.dash-dot').getAttribute('aria-label'),/78 次播放/);
+  await page.selectOption('#dash-trend','release');
   await page.click('[data-metric=rates]');
   assert.match(await page.innerText('#dash-list'),/61\.20%/);
   assert.match(await page.innerText('#dash-list'),/8\.17%/);
@@ -80,18 +87,55 @@ test('进入只读看板，按账号或全部采集，排除定时作品，失�
   await page.selectOption('#dash-account','douyin/demo');
   await page.click('#dash-collect');
   await page.locator('#dash-list').getByText('新数据').waitFor();
-  assert.deepEqual(calls,[['/api/douyin/collect',{accountKey:'demo'}]]);
+  assert.deepEqual(calls,[['/api/analytics/update',{account:'douyin/demo'}]]);
   await page.selectOption('#dash-account','');
   await page.click('#dash-collect');
   await page.locator('#dash-message').filter({hasText:'已更新 2 个账号'}).waitFor();
-  assert.deepEqual(calls.slice(1),[['/api/workbench/collect',{accounts:'甲'}],calls[0]]);
+  assert.deepEqual(calls.slice(1),[['/api/analytics/update',{account:''}]]);
   assert.match(await page.innerText('#dash-kpis'),/443/);
   failed=true;
   await page.locator('.dash-acct').first().click();
   await page.click('#dash-collect');
   await page.locator('.dash-acct[data-result="采集失败"]').waitFor();
   assert.match(await page.innerText('#dash-list'),/平台作品/);
-  assert.equal(calls.length,4);
+  assert.equal(calls.length,3);
+});
+
+test('增量分级、SQLite 断点恢复、评论变化及单条失败隔离',async t=>{
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'insights-'));
+  t.after(()=>fs.rm(directory,{recursive:true,force:true,maxRetries:3}));
+  const now=Date.parse('2026-12-10T12:00:00+08:00'),hour=3600000;
+  assert.deepEqual(['12-10','12-07','11-29','10-10'].map(s=>intervalFor('2026-'+s+' 09:00',now)/hour),[.5,3,24,168]);
+  const base={id:'1',date:'2026-12-10 09:00',plays:100,comments:1,status:'已发布'};
+  assert.equal(priority({...base,plays:250},{checkedAt:now,checkedComments:1,checkedPlays:100},now),2);
+  const calls=[];
+  async function run({error='',comments=1,delta=0,identity='owner'}={}) {
+    const works=[{...base,comments},{...base,id:'2'}];
+    await syncDetails({directory,platform:'douyin',key:'test',label:'示例',identity,works,
+      targets:works.map(work=>({work})),verify:async()=>{},now:()=>now+delta,delay:0,
+      read:async({work})=>{
+        calls.push(work.id);
+        if (error && work.id==='2') throw Object.assign(Error(error),{recoverable:error==='超时'});
+        work.threads=[{id:work.id,text:'评论'}];work.commentsComplete=true;work.play3s=62;work.play3sSource='retention';
+      }});
+    return works;
+  }
+  await assert.rejects(run({error:'安全验证'}),/安全验证/);
+  const rows=await run();
+  assert.deepEqual(calls,['1','2','2']);
+  assert.equal(rows[0].threads[0].text,'评论');
+  assert.equal(rows[0].play3s,62);
+  calls.length=0;
+  await run();
+  assert.equal(calls.length,0);
+  await run({comments:2});
+  assert.deepEqual(calls,['1']);
+  await run({delta:hour,comments:2,error:'超时'});
+  await run({delta:hour,comments:2});
+  assert.deepEqual(calls,['1','1','2','2']);
+  calls.length=0;
+  await run({identity:'other',delta:hour,comments:2});
+  assert.deepEqual(calls,['1','2']);
 });
 
 test('3 秒只取对应留存点或显式数据，未知值与真实零区分',()=>{
@@ -271,8 +315,8 @@ test('视频号读取至第 51 页，账号复核后保存 ID 和定时状态',a
   const page=context.pages()[0];
   await page.goto('https://channels.weixin.qq.com/platform');
   const port=(await fs.readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split(/\r?\n/)[0];
-  await promisify(execFile)(process.execPath,[path.resolve(import.meta.dirname,'../collect-data.mjs'),port,'示例频道','--out',temp],{timeout:40000,windowsHide:true});
-  assert.equal(authChecks,2);
+  await promisify(execFile)(process.execPath,[path.resolve(import.meta.dirname,'../collect-data.mjs'),port,'示例频道','--out',temp,'--insights'],{timeout:40000,windowsHide:true});
+  assert.equal(authChecks,4);
   assert.deepEqual(requested,Array.from({length:51},(_,i)=>i+1));
   assert.equal(page.url(),'https://channels.weixin.qq.com/platform');
   const folder=path.join(temp,'示例频道');

@@ -13,12 +13,13 @@ import secrets
 import shutil
 import subprocess
 from threading import Lock, RLock, Thread, Timer
-from time import monotonic
+from time import monotonic, time
 from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 import webbrowser
 
 from covers import import_cover, require_covers, scan_covers
+from collection_queue import Collection, read_plan, set_plan
 from panel_features import (
     detect_overdue_schedules,
     read_analytics_summary,
@@ -1946,11 +1947,74 @@ def launch_node_run(root, meta, node_args, log_file, job=None):
     return rec
 
 
+def collection_accounts(root):
+    accounts = {"wechat/" + name: name for name in load_wechat_accounts(workbench_dir(root)) if "," not in name}
+    accounts.update({"douyin/" + key: config["label"] for key, config in DOUYIN_ACCOUNTS.items()})
+    return accounts
+
+
+def collection_dir(root):
+    return workbench_dir(root) / "workspace" / ".data"
+
+
+def start_collection(root, selected="", scheduled=False):
+    global CURRENT_RUN
+    wb = workbench_dir(root)
+    directory = collection_dir(root)
+    run_id = "sync-" + secrets.token_hex(8)
+
+    def command(key, label):
+        if collection_accounts(root).get(key) != label:
+            raise ValueError("账号已变更")
+        platform, account = key.split("/", 1)
+        if platform == "douyin":
+            chrome, node = find_chrome_exe(), find_node_exe(root)
+            if not chrome or not node:
+                raise ValueError("未找到 Chrome 或 Node")
+            return [node, str(HERE / "douyin_chrome.mjs"), "collect", account,
+                    str(douyin_profiles_dir() / account), chrome, label, str(directory / "douyin" / account)], wb
+        check_wechat_window()
+        if not check_desktop_session():
+            raise RuntimeError("请在本机桌面启动工作台")
+        log = wb / "logs" / (run_id + "-" + secrets.token_hex(3) + ".log")
+        log.parent.mkdir(parents=True, exist_ok=True)
+        return [powershell_exe(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(wb / "auto-publish.ps1"),
+                "-NoPause", "-CollectOnly", "-Yes", "-Accounts", account, "-SwitchInSession", "-LogFile", str(log)], wb
+
+    with RUN_LOCK:
+        if CURRENT_RUN and CURRENT_RUN["status"] == "running":
+            raise RuntimeError("已有任务在运行，请稍后更新")
+        accounts = collection_accounts(root)
+        if scheduled:
+            plan = read_plan(directory)
+            if not plan or plan["next"] > time():
+                return
+            if plan["accounts"] != accounts:
+                set_plan(directory, {})
+                return
+            set_plan(directory, accounts)
+        if not accounts or not isinstance(selected, str) or (selected and selected not in accounts):
+            raise ValueError("请选择已配置的账号")
+        if selected:
+            accounts = {selected: accounts[selected]}
+        rec = {"id": run_id, "title": "更新作品数据", "action": "collect", "mode": "incremental",
+               "account": accounts[selected] if selected else "全部账号", "status": "running",
+               "startedAt": datetime.now(BEIJING).isoformat(), "endedAt": None, "exitCode": None, "output": []}
+        worker = Collection(directory, rec, accounts, command, RUN_LOCK)
+        rec["worker"] = worker
+        worker.start()
+        CURRENT_RUN = rec
+        return rec
+
+
 def cancel_active_run():
     global CURRENT_PROC
     with RUN_LOCK:
         if not CURRENT_RUN or CURRENT_RUN["status"] != "running":
             return False
+        if CURRENT_RUN.get("worker"):
+            CURRENT_RUN["worker"].cancel()
+            return True
         if CURRENT_PROC is None:
             raise RuntimeError("当前任务由外部桌面桥接托管，无法从面板直接中止")
         try:
@@ -2013,7 +2077,8 @@ def get_workbench_status(root):
                 "endedAt": CURRENT_RUN["endedAt"],
                 "exitCode": CURRENT_RUN["exitCode"],
                 "viaBridge": bool(bridge_id),
-                "canCancel": CURRENT_RUN["status"] == "running" and CURRENT_PROC is not None,
+                "canCancel": CURRENT_RUN["status"] == "running" and (CURRENT_PROC is not None or bool(CURRENT_RUN.get("worker"))),
+                "collection": {k: dict(v) for k, v in CURRENT_RUN.get("collection", {}).items()},
                 "ledgerSynced": bool(CURRENT_RUN.get("ledgerSynced")),
                 "alreadyPublished": bool(CURRENT_RUN.get("alreadyPublished")),
                 "logTail": log_tail,
@@ -2037,6 +2102,7 @@ def get_workbench_status(root):
             "accounts": load_douyin_accounts(),
         },
         "activeRun": run_view,
+        "autoUpdate": bool(read_plan(collection_dir(root))),
     }
 
 
@@ -2166,7 +2232,21 @@ class Panel(BaseHTTPRequestHandler):
                 return
             body = self.read_json_body()
 
-            if url.path in ("/api/workbench/clients", "/api/workbench/video", "/api/workbench/draft"):
+            if url.path in ("/api/analytics/update", "/api/analytics/schedule"):
+                if self.headers.get_content_type() != "application/json" or not isinstance(body, dict):
+                    raise ValueError("请使用 JSON 请求")
+                self._require_workbench()
+                if url.path.endswith("/schedule"):
+                    if type(body.get("enabled")) is not bool:
+                        raise ValueError("请选择是否自动更新")
+                    with RUN_LOCK:
+                        accounts = collection_accounts(self.server.pool) if body["enabled"] else {}
+                        set_plan(collection_dir(self.server.pool), accounts)
+                    self.reply_json(200, {"enabled": bool(accounts)})
+                else:
+                    rec = start_collection(self.server.pool, body.get("account", ""))
+                    self.reply_json(202, {"id": rec["id"], "status": rec["status"]})
+            elif url.path in ("/api/workbench/clients", "/api/workbench/video", "/api/workbench/draft"):
                 if self.headers.get_content_type() != "application/json":
                     raise ValueError("请使用 JSON 请求")
                 if url.path == "/api/workbench/clients":
@@ -2620,6 +2700,11 @@ class PanelServer(ThreadingHTTPServer):
         if monotonic() < self.next_archive_check:
             return
         self.next_archive_check = monotonic() + 10
+        try:
+            if read_plan(collection_dir(self.pool)).get("next", float("inf")) <= time():
+                start_collection(self.pool, scheduled=True)
+        except (OSError, RuntimeError, ValueError):
+            pass
         try:
             self.archive_errors = auto_settle_schedules(self.pool)
         except (OSError, ValueError) as exc:

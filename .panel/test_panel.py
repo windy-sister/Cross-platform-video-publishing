@@ -3,7 +3,8 @@
 from datetime import datetime
 from io import BytesIO
 import json
-from threading import Thread
+from threading import Thread, Barrier, Event
+import time
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -25,6 +26,90 @@ def png(width, height):
     stream = BytesIO()
     Image.new("RGB", (width, height), "#315a9b").save(stream, "PNG")
     return stream.getvalue()
+
+
+class CollectionTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.wb = server.workbench_dir(self.root)
+        (self.wb / "workspace").mkdir(parents=True)
+        (self.wb / "auto-publish.ps1").touch()
+        (self.wb / "workspace" / "wechat-accounts.json").write_text('["甲","乙"]', encoding="utf-8")
+        for name, value in (("CURRENT_RUN", None), ("CURRENT_PROC", None),
+                            ("DOUYIN_ACCOUNTS", {"test": {"label": "抖音 示例"}})):
+            p = patch.object(server, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def wait_done(self, rec):
+        for _ in range(250):
+            if rec["status"] != "running":
+                return
+            time.sleep(.02)
+        self.fail("任务未结束")
+
+    def test_queue_independent_lanes_and_pause(self):
+        barrier = Barrier(2)
+        called = []
+        def simulate(worker, key, label):
+            called.append(key)
+            barrier.wait(3)
+            return "待验证" if key.startswith("wechat/") else "已更新"
+        with patch.object(server.Collection, "run_account", simulate):
+            rec = server.start_collection(self.root)
+            self.wait_done(rec)
+        self.assertCountEqual(called, ["wechat/甲", "douyin/test"])
+        self.assertEqual(rec["collection"]["wechat/乙"]["state"], "已暂停")
+        self.assertEqual(rec["status"], "failed")
+        with self.assertRaises(ValueError):
+            server.start_collection(self.root, "douyin/../unknown")
+
+    def test_queue_schedule_duplicate_and_cancel(self):
+        directory = server.collection_dir(self.root)
+        self.assertFalse(server.read_plan(directory))
+        server.set_plan(directory, server.collection_accounts(self.root))
+        self.assertIsNone(server.start_collection(self.root, scheduled=True))
+        entered = Event()
+        def simulate(worker, key, label):
+            entered.set()
+            worker.stop.wait(3)
+            return "已停止"
+        with patch.object(server.Collection, "run_account", simulate):
+            with patch("server.time", return_value=time.time()+3600):
+                rec = server.start_collection(self.root, scheduled=True)
+            self.assertTrue(entered.wait(2))
+            with self.assertRaises(RuntimeError):
+                server.start_collection(self.root)
+            self.assertTrue(server.cancel_active_run())
+            self.wait_done(rec)
+        self.assertFalse(server.read_plan(directory))
+        self.assertEqual(rec["status"], "cancelled")
+
+    def test_worker_real_child_and_sqlite_history(self):
+        directory = server.collection_dir(self.root)
+        source = (POOL_ROOT / "媒体工作台/insight-store.mjs").as_uri()
+        fixture = """
+        const {syncDetails}=await import(process.argv[1]);
+        for (const day of [5,7,8]) {
+          const works=[{id:'a',desc:'示例',date:'2026-01-01',status:'已发布',plays:day*5,likes:day,
+             forwards:0,comments:0,favs:0,followGain:day*2}];
+          await syncDetails({directory:process.argv[2],platform:'douyin',key:'test',label:'抖音 示例',
+            works,targets:[],verify:async()=>{},now:()=>Date.UTC(2026,2,day)});
+        }
+        """
+        rec = {"id": "sync-test", "status": "running"}
+        command = [server.find_node_exe(POOL_ROOT), "--input-type=module", "-e", fixture, source, str(directory)]
+        worker = server.Collection(directory, rec, {"douyin/test": "抖音 示例"},
+                                   lambda *_: (command, self.root), server.RUN_LOCK)
+        worker.start()
+        self.wait_done(rec)
+        self.assertEqual(rec["status"], "completed")
+        account = server.read_account_videos(self.wb, [], server.DOUYIN_ACCOUNTS)["accounts"][0]
+        self.assertEqual(account["works"][0]["plays"], 40)
+        self.assertEqual(account["history"], [{"date": "2026-03-08", "plays": 5, "interactions": 1, "follows": 2}])
+        self.assertEqual(server.read_account_videos(self.wb, [], {"test": {"label":"其他"}})["accounts"][0]["works"], [])
 
 
 class CopyParserTests(unittest.TestCase):
@@ -503,6 +588,15 @@ class LedgerAndGuardTests(ExampleAccountTests):
             switch = "/api/workbench/switch-account"
             (wb / "workspace").mkdir()
             (wb / "workspace" / "wechat-accounts.json").write_text('["示例频道"]',encoding="utf8")
+            with self.assertRaises(HTTPError):
+                post("/api/analytics/update", {"account":"douyin/../unknown"})
+            with self.assertRaises(HTTPError):
+                post("/api/analytics/schedule", {"enabled":"false"})
+            self.assertTrue(post("/api/analytics/schedule", {"enabled":True})["enabled"])
+            self.assertFalse(post("/api/analytics/schedule", {"enabled":False})["enabled"])
+            with patch.object(server, "start_collection", return_value={"id":"sync-test","status":"running"}) as queue:
+                self.assertEqual(post("/api/analytics/update", {"account":""})["id"], "sync-test")
+                queue.assert_called_once_with(self.tmp, "")
             with patch.object(server, "launch_via_bridge", return_value={"id":"collect","status":"running"}) as bridge:
                 with self.assertRaises(HTTPError):
                     post("/api/workbench/collect", {"accounts":"未登记"})

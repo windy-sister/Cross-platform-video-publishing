@@ -10,6 +10,8 @@ import mimetypes
 import os
 from pathlib import Path
 import re
+import sqlite3
+from contextlib import closing
 
 BEIJING = timezone(timedelta(hours=8))
 ANALYTICS_CSP = (
@@ -226,6 +228,34 @@ def _format_generated_at(raw_ts: str) -> str:
         return s
 
 
+def insight_rows(root, platform, key, label):
+    file = root / "insights.sqlite"
+    if not file.is_file() or file.is_symlink():
+        return None
+    account = json.dumps([platform, key, label], ensure_ascii=False, separators=(",", ":"))
+    try:
+        with closing(sqlite3.connect(file.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
+            db.execute("BEGIN")
+            row = db.execute("SELECT updated,finished FROM accounts WHERE account=?", (account,)).fetchone()
+            if not row:
+                return None
+            works = [json.loads(body) for body, in db.execute("SELECT body FROM works WHERE account=? ORDER BY rowid", (account,))]
+            history = []
+            previous = None
+            for date, *values in reversed(db.execute(
+                    "SELECT day,plays,interactions,follows FROM daily WHERE account=? ORDER BY day DESC LIMIT 32",
+                    (account,)).fetchall()):
+                day = datetime.fromisoformat(date)
+                if previous and day - previous[0] == timedelta(days=1):
+                    history.append({"date": date, **{name: value - before if value is not None and before is not None else None
+                        for name, value, before in zip(("plays", "interactions", "follows"), values, previous[1])}})
+                previous = (day, values)
+            return {"account": {"finder": label, "label": label}, "insightsVersion": 2, "works": works,
+                    "updated": row[0] / 1000, "incomplete": not row[1], "history": history}
+    except (sqlite3.Error, ValueError, OSError, TypeError):
+        return None
+
+
 def read_account_videos(wb_dir, wechat, douyin):
     """每个已配置账号只读最近一次采集，不混入公开样本、历史快照或本地台账。"""
     root = wb_dir / "workspace" / ".data"
@@ -241,11 +271,17 @@ def read_account_videos(wb_dir, wechat, douyin):
     for platform, key, label, files in accounts:
         record = {"platform": platform, "key": key, "name": label, "works": [], "updated": ""}
         result.append(record)
-        for file in sorted(files, reverse=True):
-            if not file.is_file() or not file.resolve().is_relative_to(root.resolve()):
+        saved = insight_rows(root, platform, key, label)
+        if saved:
+            record.update(history=saved["history"], incomplete=saved["incomplete"])
+        sources = sorted(files, reverse=True)
+        if saved:
+            sources.insert(0, None)
+        for file in sources:
+            if file is not None and (not file.is_file() or not file.resolve().is_relative_to(root.resolve())):
                 continue
             try:
-                data = json.loads(file.read_text(encoding="utf-8-sig"))
+                data = saved if file is None else json.loads(file.read_text(encoding="utf-8-sig"))
                 if not isinstance(data, dict) or not isinstance(data.get("works"), list):
                     continue
                 owner = data.get("account")
@@ -254,7 +290,7 @@ def read_account_videos(wb_dir, wechat, douyin):
                 captured = set(data["capturedIds"]) if isinstance(data.get("capturedIds"), list) else None
                 # 旧版快照把定时作品的上传时间当成了发布时间。
                 scheduled = {}
-                if captured is None and platform == "wechat":
+                if file is not None and captured is None and platform == "wechat":
                     raw = file.with_name("post_list.raw.json")
                     if raw.is_file() and not raw.is_symlink():
                         try:
@@ -309,7 +345,8 @@ def read_account_videos(wb_dir, wechat, douyin):
                     work["commentsComplete"] = item.get("commentsComplete") is True
                     works.append(work)
                 record["commentState"] = "partial" if any(w["comments"] and not w["commentsComplete"] for w in works) else "complete"
-                record.update(works=works, updated=datetime.fromtimestamp(file.stat().st_mtime, BEIJING).strftime("%Y-%m-%d %H:%M"))
+                stamp = saved["updated"] if file is None else file.stat().st_mtime
+                record.update(works=works, updated=datetime.fromtimestamp(stamp, BEIJING).strftime("%Y-%m-%d %H:%M"))
                 break
             except (OSError, ValueError, TypeError):
                 continue

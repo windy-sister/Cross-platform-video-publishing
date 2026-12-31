@@ -29,11 +29,12 @@ export async function fetchWechatCommentPage(body) {
     method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},
     body:JSON.stringify(body),signal:AbortSignal.timeout(15000)
   });
+  if (response.status>=500 || response.status===404) return {unavailable:true};
   if (!response.ok) throw Error('评论列表读取失败');
   return await response.json();
 }
 
-export async function collectWechatInsights(evalIn,posts,works,who,log=()=>{}) {
+export async function collectWechatInsights(evalIn,posts,works,who,log=()=>{},progress=()=>{}) {
   const targets=[];
   for (const [i,post] of posts.entries()) {
     const work=works[i];
@@ -51,11 +52,13 @@ export async function collectWechatInsights(evalIn,posts,works,who,log=()=>{}) {
         _log_finder_uin:'',_log_finder_id:who.finderId,rawKeyBuff:'',pluginSessionId:null,scene:7,reqScene:7};
       const result=await evalIn(null,'('+fetchWechatCommentPage.toString()+')('+JSON.stringify(body)+')');
       const json=result?.value;
+      if (json?.unavailable) throw Object.assign(Error('评论明细暂不可用'),{recoverable:true});
       if (!json || Number(json.errCode||0)!==0 || !Array.isArray(json.data?.comment))
         throw Error('视频号评论数据未完整返回');
       const data=json.data;
       const before=work.threads.length;
       appendWechatComments(work,data.comment,who);
+      progress(work.threads.length);
       if (!Number(data.downContinueFlag)) break;
       work.commentsComplete=false;
       if (!data.lastBuff || before===work.threads.length) break;

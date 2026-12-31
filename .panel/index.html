@@ -7,8 +7,8 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1">
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
   <link rel="apple-touch-icon" href="/icon.png?v=1">
-  <link rel="stylesheet" href="/panel.css?v=36">
-  <script src="/panel.js?v=51" defer></script>
+  <link rel="stylesheet" href="/panel.css?v=37">
+  <script src="/panel.js?v=52" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -55,7 +55,8 @@
         <div class="dash-tools">
           <select id="dash-account" aria-label="选择采集和查看的账号"><option value="">全部账号</option></select>
           <select id="dash-scope" aria-label="数据范围"><option value="published">已发布视频</option><option value="all">全部作品</option></select>
-          <button id="dash-collect" class="button primary" type="button" disabled><span data-icon="refresh"></span><span>采集数据</span></button>
+          <label class="dash-auto" title="工作台服务运行时，每 30 分钟检查所有账号"><input type="checkbox" id="dash-auto" disabled>自动更新</label>
+          <button id="dash-collect" class="button primary" type="button" disabled><span data-icon="refresh"></span><span>一键更新</span></button>
         </div>
       </div>
       <p id="dash-message" role="status" hidden></p>
@@ -64,9 +65,12 @@
       <div class="dash-panels">
         <section class="dash-card">
           <div class="dash-head"><h3>作品表现</h3>
-            <select id="dash-days" aria-label="图表统计天数"><option value="14">近 14 天</option><option value="30">近 30 天</option><option value="7">近 7 天</option></select>
+            <div class="trend-tools">
+              <select id="dash-trend" aria-label="趋势指标"><option value="release">发布表现</option><option value="plays">播放增量</option><option value="interactions">互动增量</option><option value="follows">涨粉增量</option></select>
+              <select id="dash-days" aria-label="图表统计天数"><option value="14">近 14 天</option><option value="30">近 30 天</option><option value="7">近 7 天</option></select>
+            </div>
           </div>
-          <p class="dash-note">按发布日期汇总作品的累计播放量</p>
+          <p class="dash-note" id="trend-note">按发布日期汇总作品的累计播放量</p>
           <div id="dash-chart"></div>
         </section>
         <section class="dash-card">
