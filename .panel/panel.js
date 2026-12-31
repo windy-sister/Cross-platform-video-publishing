@@ -743,7 +743,7 @@ function renderWorkbenchBanner() {
   const running = run?.status === "running";
   byId("batch-start").disabled = sending || running || batchRunning;
   renderAutoPlan();
-  banner.hidden = !relevant || hiddenRun === run.id || (run.action==="collect" && collecting && !running);
+  banner.hidden = !relevant || hiddenRun === run.id || (run.action==="collect" && (run.status==="completed" || (collecting && !running)));
   const feedback = byId("publish-result");
   if (feedback && relevant && feedback.dataset.ignoreRun !== run.id && ((run.entryId === activeDetailEntryId &&
       run.action === (feedback.dataset.platform === "douyin" ? "douyin-publish" : "publish")) ||
@@ -2953,17 +2953,207 @@ function formatRate(value,key) {
   if (!Number.isFinite(value)) return "—";
   return key==="avgTime"?value.toFixed(1)+" 秒":value.toFixed(2)+"%";
 }
+function chartSvg(tag,attrs={}) {
+  const el=document.createElementNS("http://www.w3.org/2000/svg",tag);
+  for (const [key,value] of Object.entries(attrs)) el.setAttribute(key,value);
+  return el;
+}
+function gradient(svg,id,stops,horizontal=false) {
+  const paint=chartSvg("linearGradient", {id,x2:horizontal?1:0,y2:horizontal?0:1});
+  stops.forEach(([color,opacity=1],i)=>paint.append(chartSvg("stop",{
+    offset:i/(stops.length-1),"stop-color":color,"stop-opacity":opacity
+  })));
+  svg.append(paint);
+  return "url(#"+id+")";
+}
+function waveLines() {
+  const svg=byId("dash-wave");
+  const stroke=gradient(svg,"wave-ink",[["#4794ff",0],["#518fff"],["#52ebff"],["#9373ff"],["#8061fc",0]],true);
+  for (let i=0;i<24;i++) {
+    const d="M0 56 Q90 "+(45+i)+" 162 "+(27+1.85*i)+" C248 "+(i*3-18)+" 254 "+(148-i*4)+" 335 "+(55-i*1.9)+" S460 "+(100-i*2)+" 520 34";
+    svg.append(chartSvg("path",{d,stroke,fill:"none","stroke-width":.8,opacity:.26+i*.018}));
+  }
+}
+waveLines();
+
+// 分段三次插值，在峰谷处收平，避免曲线超过实际数据范围。
+function seriesLine(values,width,y) {
+  const step=width/(values.length-1);
+  const points=values.map(v=>v==null?null:y(v));
+  const slope=i=>{
+    const [a,b,c]=[points[i-1],points[i],points[i+1]];
+    if (a==null || c==null || (b-a)*(c-b)<=0) return 0;
+    return 2*(b-a)*(c-b)/(c-a);
+  };
+  return points.map((p,i)=>{
+    if (p==null) return "";
+    const x=step*i,prev=points[i-1];
+    return prev==null?"M"+x+" "+p:
+      "C"+(x-step*2/3)+" "+(prev+slope(i-1)/3)+" "+(x-step/3)+" "+(p-slope(i)/3)+" "+x+" "+p;
+  }).join(" ");
+}
+function recentDays(days) {
+  const end=Date.parse(dashboard.today+"T00:00:00Z");
+  return Array.from({length:days},(_,i)=>new Date(end-(days-1-i)*86400000).toISOString().slice(0,10));
+}
+function sparkline(rows,key) {
+  const days=recentDays(14);
+  const data=days.map(date=>{
+    const items=rows.filter(w=>w.date.startsWith(date));
+    return key==="count"?items.length:items.length?sumMetric(items,key):0;
+  });
+  const svg=chartSvg("svg",{viewBox:"0 0 240 40",preserveAspectRatio:"none",class:"spark","aria-hidden":"true"});
+  const peak=Math.max(1,...data);
+  const y=v=>38-v/peak*34;
+  const fill=gradient(svg,"spark-"+key,[["currentColor",.42],["currentColor",.025]]);
+  if (key==="count") {
+    data.forEach((v,i)=>svg.append(chartSvg("rect",{x:3+17*i,y:y(v),width:11,height:40-y(v),rx:2,fill:"currentColor",opacity:v ? .72:.14})));
+  } else {
+    const d=seriesLine(data,240,y);
+    if (!data.includes(null)) svg.append(chartSvg("path",{d:d+" L240 42H0Z",fill}));
+    svg.append(chartSvg("path",{d,fill:"none",stroke:"currentColor","stroke-width":1.75,"vector-effect":"non-scaling-stroke"}));
+  }
+  const tip=node("small","spark-tip");
+  tip.hidden=true;
+  svg.onpointermove=event=>{
+    const box=svg.getBoundingClientRect();
+    const i=Math.max(0,Math.min(days.length-1,Math.round((event.clientX-box.left)/box.width*(days.length-1))));
+    tip.textContent=days[i].slice(5).replace("-","/")+" · "+metric(data[i]);
+    tip.hidden=false;
+  };
+  svg.onpointerleave=()=>{tip.hidden=true;};
+  return [svg,tip];
+}
+function openAnalysis(key) {
+  showMetric(key==="comments"?"comments":rateFields.some(([field])=>field===key)?"rates":"plays",key);
+  byId("dash-order").closest("section").scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"instant":"smooth"});
+}
+function gauge(key,name,value,sample,total,color) {
+  const el=control("","quality-stat",()=>openAnalysis(key));
+  el.style.setProperty("--tone",color);
+  const svg=chartSvg("svg",{viewBox:"0 0 130 98","aria-hidden":"true"});
+  const paint=gradient(svg,"arc-"+key,[["currentColor",.54],["currentColor"]],true);
+  const d="M19.1 84.5 A53 53 0 1 1 110.9 84.5";
+  const path={d,fill:"none","stroke-width":8,"stroke-linecap":"round",pathLength:100};
+  svg.append(chartSvg("path",{...path,stroke:"var(--track)"}));
+  for (let i=0;i<=32;i++) {
+    svg.append(chartSvg("path",{d:"M65 15v"+(i%4?3:6),transform:"rotate("+(i*7.5-120)+" 65 58)",
+      stroke:i*100/32<value?"currentColor":"var(--line)","stroke-width":1.25}));
+  }
+  if (value>0) svg.append(chartSvg("path",{...path,stroke:paint,"stroke-dasharray":value+" 100",class:"meter-arc"}));
+  const dial=node("div","dial");
+  dial.append(svg,node("strong","",formatRate(value,key)));
+  const coverage=sample?"覆盖 "+sample+" / "+total+" 条":"暂无数据";
+  el.title=rateHint+" "+coverage;
+  el.append(dial,node("span","",name),node("small","",coverage));
+  return el;
+}
 function renderRates(rows) {
   const eligible=rows.filter(w=>w.published && w.plays>0);
-  byId("dash-rates").replaceChildren(...rateFields.map(([key,name])=>{
+  const rates={};
+  for (const [key] of rateFields) {
     const sample=eligible.filter(w=>Number.isFinite(w[key]));
     const plays=sumMetric(sample,"plays");
-    const value=plays?sample.reduce((sum,w)=>sum+w[key]*w.plays,0)/plays:null;
-    const block=node("div","rate-stat");
-    block.title=rateHint;
-    block.append(node("span","",name),node("strong","",formatRate(value,key)),
-      node("small","",sample.length?"覆盖 "+sample.length+" / "+eligible.length+" 条":"暂无数据"));
-    return block;
+    rates[key]={count:sample.length,value:plays?sample.reduce((sum,w)=>sum+w[key]*w.plays,0)/plays:null};
+  }
+  byId("quality-gauges").replaceChildren(...[["play3s","3 秒播放率","var(--aqua)"],["completion","完播率","var(--iris)"],["fastFlip","快划率","var(--gold)"]]
+    .map(([key,name,color])=>gauge(key,name,rates[key].value,rates[key].count,eligible.length,color)));
+  for (const [id,key] of [["interaction-value","interaction"],["duration-value","avgTime"]]) {
+    const el=byId(id);
+    el.textContent=formatRate(rates[key].value,key);
+    el.title=rateHint+" 覆盖 "+rates[key].count+" / "+eligible.length+" 条";
+  }
+  const groups=[["likes","点赞","var(--rose)"],["comments","评论","var(--iris)"],["forwards","分享","var(--sky)"],["favs","收藏 / 推荐","var(--aqua)"]]
+    .map(([key,name,color])=>({key,name,color,n:sumMetric(rows,key)}));
+  const max=Math.max(1,...groups.map(g=>g.n));
+  byId("interaction-bars").replaceChildren(...groups.map(({key,name,color,n})=>{
+    const row=control("","mix-bar",()=>openAnalysis(key));
+    row.style.setProperty("--tone",color);
+    const track=node("span","mix-track"),bar=node("i");
+    bar.style.width=(n||0)/max*100+"%";
+    track.append(bar);
+    row.append(node("span","",name),track,node("b","",metric(n)));
+    return row;
+  }));
+  const buckets=[0,15,30,45,60,90];
+  const values=buckets.map((v,i)=>eligible.filter(w=>Number.isFinite(w.avgTime) && w.avgTime>=v && w.avgTime<(buckets[i+1]??Infinity)).length);
+  const area=byId("duration-bars");
+  if (!rates.avgTime.count) {
+    area.replaceChildren(node("p","dash-empty","暂无平均播放时长数据"));return;
+  }
+  area.replaceChildren(...values.map((n,i)=>{
+    const col=node("div","duration-col");
+    const range=buckets[i]+(buckets[i+1]?"–"+buckets[i+1]:"+");
+    const bar=node("i");
+    bar.style.height=n/Math.max(...values)*78+"%";
+    bar.append(node("b","",String(n)));
+    col.append(bar,node("span","",range+(i===buckets.length-1?"秒":"")));
+    col.title="平均播放时长 "+range+" 秒 · "+n+" 条作品";
+    return col;
+  }));
+}
+function renderAccounts(selectedRows) {
+  const accounts=dashboard.accounts.map((a,i)=>{
+    const items=selectedRows(a);
+    const palette=["var(--aqua)","var(--sky)","var(--iris)","var(--rose)","var(--gold)"];
+    return {a,items,plays:sumMetric(items,"plays"),tone:palette[i]||"hsl("+i*137.5+" 72% 63%)"};
+  });
+  const total=sumMetric(accounts,"plays"),ring=byId("play-ring");
+  const svg=chartSvg("svg",{viewBox:"0 0 220 220","aria-hidden":"true"});
+  const center=node("div","ring-copy");
+  const circle={cx:110,cy:110,r:82,fill:"none"};
+  svg.append(chartSvg("circle",{...circle,stroke:"var(--track)","stroke-width":20}));
+  for (let i=0;i<96;i++) svg.append(chartSvg("path",{d:"M110 4v"+(i%8?3:6),transform:"rotate("+i*3.75+" 110 110)",
+    stroke:"var(--muted)",opacity:i%8 ? .28:.55,"stroke-width":1.2}));
+  svg.append(chartSvg("circle",{...circle,r:65,stroke:"var(--line)"}));
+  ring.replaceChildren(svg,center);
+  const reset=()=>{
+    ring.classList.remove("inspecting");
+    for (const el of svg.querySelectorAll(".ring-slice")) el.classList.remove("hot");
+    center.replaceChildren(node("small","","总播放量"),node("strong","",metric(total)));
+  };
+  reset();
+  byId("account-summary").textContent="全部 "+accounts.length+" 个账号";
+  let offset=0;
+  byId("dash-accounts").replaceChildren(...accounts.map(({a,items,plays,tone})=>{
+    const key=dashKey(a),pct=total && plays!=null?100*plays/total:null;
+    const button=control("","dash-acct",()=>{
+      if (collecting) return;
+      dashAccount.value=dashAccount.value===key?"":key;
+      dashAccount.dispatchEvent(new Event("change"));
+    });
+    const name=a.name.replace(/^抖音\s*/,"");
+    button.title=dashLabel(a)+" · "+(a.updated?items.length+" 条作品 · "+a.updated:"尚未采集");
+    button.dataset.platform=a.platform;
+    button.style.setProperty("--tone",tone);
+    button.setAttribute("aria-pressed",String(dashAccount.value===key));
+    const head=node("span","acct-heading"),numbers=node("span","acct-numbers");
+    head.append(node("i"),node("span","acct-name",name),node("span","acct-share",pct==null?"—":pct.toFixed(1)+"%"));
+    numbers.append(node("span","dash-note",a.updated?items.length+" 条":"未采集"),node("b","",metric(plays)));
+    button.append(head,numbers);
+    if (collectionResults.has(key) || a.incomplete) {
+      let result=collectionResults.get(key)||"待续采";
+      if (result==="已更新" && a.commentState==="partial") result="部分评论";
+      if (result!=="已更新") button.querySelector(".dash-note").textContent=result;
+      button.dataset.result=result;
+    }
+    if (pct>0) {
+      const gap=pct===100?0:Math.min(1.25,pct*.15);
+      const arc=chartSvg("circle",{...circle,stroke:"currentColor","stroke-width":20,pathLength:100,
+        "stroke-dasharray":(pct-gap)+" 100","stroke-dashoffset":-offset-gap/2,transform:"rotate(-90 110 110)",class:"ring-slice"});
+      arc.style.color=tone;
+      svg.append(arc);
+      offset+=pct;
+      const inspect=()=>{
+        reset();
+        ring.classList.add("inspecting");arc.classList.add("hot");
+        center.replaceChildren(node("small","",name),node("strong","",pct.toFixed(1)+"%"));
+      };
+      button.onpointerenter=button.onfocus=arc.onpointerenter=inspect;
+      button.onpointerleave=button.onblur=arc.onpointerleave=reset;
+      arc.onclick=()=>button.click();
+    }
+    return button;
   }));
 }
 
@@ -2975,119 +3165,141 @@ function renderDashboard() {
   byId("dash-updated").textContent=updates.length?
     "已采集 "+updates.length+" / "+accounts.length+" 个账号　·　最近更新 "+updates.at(-1):"暂无数据，请选择账号采集";
   updateCollection(workbench?.activeRun);
-  const totals=[["视频数","library",updates.length?rows.length:null],["播放量","play",sumMetric(rows,"plays")],
-    ["点赞","like",sumMetric(rows,"likes")],["评论","comment",sumMetric(rows,"comments")],["分享","share",sumMetric(rows,"forwards")]];
-  byId("dash-kpis").replaceChildren(...totals.map(([name,key,total])=>{
-    const el=key==="comment"?control("","dash-card kpi-card",()=>{
-      showMetric("comments");
-      byId("comment-search").scrollIntoView({block:"center"});
-    }):node("div","dash-card kpi-card");
-    if (key==="comment") el.title="查看评论明细";
+  const totals=[["视频数","library","count"],["播放量","play","plays"],["点赞","like","likes"],["评论","comment","comments"],["分享","share","forwards"]];
+  byId("dash-kpis").replaceChildren(...totals.map(([name,key,field])=>{
+    const total=field==="count"?(updates.length?rows.length:null):sumMetric(rows,field);
+    const el=control("","dash-card kpi-card",()=>openAnalysis(field==="count"?"date":field));
+    el.title="近 14 天按发布日期汇总 · "+(field==="comments"?"查看评论明细":"查看作品排行");
     const label=node("span","",name);
     label.prepend(icon(key));
     el.append(label,node("strong","",metric(total)));
+    if (total!=null) el.append(...sparkline(rows,field));
     return el;
   }));
   renderRates(rows);
-  byId("dash-accounts").replaceChildren(...dashboard.accounts.map(a=>{
-    const items=selectedRows(a),key=dashKey(a);
-    const button=control("","dash-acct",()=>{
-      if (collecting) return;
-      dashAccount.value=dashAccount.value===key?"":key;
-      dashAccount.dispatchEvent(new Event("change"));
-    });
-    button.title=dashLabel(a)+" · "+(a.updated||"尚未采集");
-    button.dataset.platform=a.platform;
-    button.setAttribute("aria-pressed",String(dashAccount.value===key));
-    const badge=node("span","dash-badge");
-    badge.append(icon(a.platform==="wechat"?"camera":"music"));
-    button.append(badge,node("span","acct-name",a.name.replace(/^抖音\s*/,"")),node("span","dash-note",a.updated?items.length+" 条":"未采集"),
-      node("b","",metric(sumMetric(items,"plays"))));
-    if (collectionResults.has(key) || a.incomplete) {
-      let result=collectionResults.get(key)||"待续采";
-      if (result==="已更新" && a.commentState==="partial") result="部分评论";
-      button.querySelector(".dash-note").textContent=result;
-      button.dataset.result=result;
-    }
-    return button;
-  }));
+  renderAccounts(selectedRows);
   renderTrend(rows.filter(w=>w.published));
   renderRanking(rows);
+  const board=byId("analytics-board");
+  if (!board.dataset.drawn && rows.length) {
+    board.dataset.drawn="1";
+    board.classList.add("enter");
+    setTimeout(()=>board.classList.remove("enter"),1100);
+  }
 }
 function renderTrend(works) {
-  const area=byId("dash-chart");
-  const days=Number(byId("dash-days").value);
-  const end=Date.parse(dashboard.today+"T00:00:00Z");
-  const dates=Array.from({length:days},(_,i)=>new Date(end-(days-1-i)*86400000).toISOString().slice(0,10));
+  const area=byId("dash-chart"),legend=byId("trend-legend");
+  const days=Number(byId("dash-days").value),dates=recentDays(days);
   const field=byId("dash-trend").value,history=field!=="release";
   const accounts=dashSelection();
-  byId("trend-note").textContent=history?"连续两天已发布作品累计值之差，缺少完整记录的日期留空":"按发布日期汇总作品的累计播放量";
-  const values=dates.map(d=>{
-    if (!history) return sumMetric(works.filter(w=>w.date.startsWith(d)),"plays")||0;
+  const word={plays:" 次播放",interactions:" 次互动",follows:" 位粉丝"}[field]||" 次播放";
+  byId("trend-title").textContent=history?"每日增量":"播放趋势";
+  byId("trend-note").textContent=history?"连续两天累计值之差，缺失日期留空":"按作品发布日期汇总累计播放";
+  const platforms=[["douyin","抖音","var(--iris)"],["wechat","视频号","var(--aqua)"]];
+  const data=history?[{name:"所选账号合计",tone:"var(--sky)",values:dates.map(d=>{
     const deltas=accounts.map(a=>a.history?.find(day=>day.date===d)?.[field]);
     return deltas.length && deltas.every(Number.isFinite)?deltas.reduce((a,b)=>a+b,0):null;
+  })}]:platforms.filter(([p])=>accounts.some(a=>a.platform===p && a.updated)).map(([p,name,tone])=>{
+    const rows=works.filter(w=>w.account.platform===p);
+    return {name,tone,values:dates.map(d=>{
+      const items=rows.filter(w=>w.date.startsWith(d));
+      return items.length?sumMetric(items,"plays"):0;
+    })};
   });
   area.replaceChildren();
-  if (history?!values.some(Number.isFinite):!works.some(w=>w.date>=dates[0] && Number.isFinite(w.plays))) {
+  legend.replaceChildren();
+  const all=data.flatMap(s=>s.values).filter(Number.isFinite);
+  if (!all.length || (!history && !works.some(w=>w.date>=dates[0] && Number.isFinite(w.plays)))) {
     area.append(node("p","dash-empty",history?"暂无连续两天的完整记录，或平台未提供该指标":"所选时段暂无播放数据"));return;
   }
-  const svgNode=(tag,attrs)=>{
-    const el=document.createElementNS("http://www.w3.org/2000/svg",tag);
-    for (const [key,val] of Object.entries(attrs)) el.setAttribute(key,val);
-    return el;
-  };
-  const svg=svgNode("svg",{viewBox:"0 0 640 180",preserveAspectRatio:"none","aria-hidden":"true"});
-  const gradient=svgNode("linearGradient",{id:"trend-fill",x2:0,y2:1});
-  for (const [offset,opacity] of [[0,.36],[1,.01]]) gradient.append(svgNode("stop",{offset,"stop-color":"currentColor","stop-opacity":opacity}));
-  svg.append(gradient);
-  const high=Math.max(1,...values),low=Math.min(0,...values);
+  const svg=chartSvg("svg",{viewBox:"0 0 640 180",preserveAspectRatio:"none","aria-hidden":"true"});
+  const high=Math.max(1,...all),low=Math.min(0,...all);
   const unit=10**Math.floor(Math.log10((high-low)/4)),min=Math.floor(low/unit)*unit;
-  const stepY=Math.ceil((high-min)/4/unit)*unit;
+  const stepY=Math.max(1,Math.ceil((high-min)/4/unit)*unit);
   const yPos=v=>1-(v-min)/(stepY*4);
   for (let i=0;i<=4;i++) {
-    svg.append(svgNode("path",{d:"M0 "+(45*i)+"h640",stroke:"var(--line)","stroke-dasharray":"4 5"}));
-    const tick=node("span","dash-y",metric(Number((min+stepY*(4-i)).toFixed(2))));
+    svg.append(chartSvg("path",{d:"M0 "+(45*i)+"h640",stroke:"var(--line)","stroke-dasharray":"3 5"}));
+    const n=min+stepY*(4-i);
+    const tick=node("span","dash-y",Math.abs(n)>=10000?metric(n/10000)+"万":metric(n));
     tick.style.top=i*25+"%";
     area.append(tick);
   }
-  const d=values.map((v,i)=>v==null?"":(values[i-1]==null?"M":"L")+640*i/(days-1)+" "+180*yPos(v)).join(" ");
-  if (!history) svg.append(svgNode("path",{d:d+" L640 180H0Z",fill:"url(#trend-fill)"}));
-  svg.append(svgNode("path",{d,fill:"none",stroke:"currentColor","stroke-width":2.5,"stroke-linejoin":"round","vector-effect":"non-scaling-stroke"}));
   area.append(svg);
-  const tip=node("span","dash-tip");
-  tip.hidden=true;
+  const guide=node("div","trend-guide"),tip=node("div","dash-tip");
+  guide.hidden=tip.hidden=true;
+  area.append(guide,tip);
+  const markers=[];
+  data.forEach(({values,name,tone},index)=>{
+    const key=node("span","trend-key",name);
+    key.style.setProperty("--tone",tone);
+    legend.append(key);
+    const d=seriesLine(values,640,v=>180*yPos(v));
+    const g=chartSvg("g",{class:"trend-series"});
+    g.style.color=tone;
+    const fill=gradient(svg,"trend-"+index,[[tone,.45],[tone,.18],[tone,.015]]);
+    if (!history && !values.includes(null)) g.append(chartSvg("path",{d:d+" L640 180H0Z",fill}));
+    g.append(chartSvg("path",{d,fill:"none",stroke:"currentColor","stroke-width":2.6,"stroke-linejoin":"round",
+      "vector-effect":"non-scaling-stroke",class:"trace",pathLength:1}));
+    svg.append(g);
+    if (data.length>1) {
+      key.onpointerenter=()=>{for (const el of svg.querySelectorAll("g")) el.style.opacity=el===g?"1":".17";};
+      key.onpointerleave=()=>{for (const el of svg.querySelectorAll("g")) el.style.opacity="";};
+    }
+    const peak=Math.max(...values);
+    markers.push(values.map((v,i)=>{
+      if (v==null || (!history && v===0)) return null;
+      const marker=node("span","plot-marker"+(v===peak?" peak":""));
+      marker.style.color=tone;
+      marker.style.left=100*i/(days-1)+"%";marker.style.top=100*yPos(v)+"%";
+      area.append(marker);
+      return marker;
+    }));
+  });
   const step=days===30?5:days===14?2:1;
+  const clear=()=>{
+    tip.hidden=guide.hidden=true;
+    for (const m of area.querySelectorAll(".hot")) m.classList.remove("hot");
+  };
   dates.forEach((date,i)=>{
-    const x=100*i/(days-1),y=100*yPos(values[i]);
+    const x=100*i/(days-1);
     if ((i%step===0 && i<days-step) || i===days-1) {
       const tick=node("span","dash-x",date.slice(5).replace("-","/"));
       tick.style.left=x+"%";
       area.append(tick);
     }
-    if (values[i]==null) return;
-    const dot=control("","dash-dot",()=>show());
-    dot.style.left=x+"%";dot.style.top=y+"%";
-    const text=date.slice(5)+" · "+metric(values[i])+({plays:" 次播放",interactions:" 次互动",follows:" 位粉丝"}[field]||" 次播放");
-    dot.setAttribute("aria-label",text);
+    if (!data.some(s=>s.values[i]!=null)) return;
+    const dot=control("","dash-dot",show);
+    const width=100/(days-1);
+    dot.style.left=(i===0?width/4:i===days-1?100-width/4:x)+"%";
+    dot.style.width=(i===0 || i===days-1?width/2:width)+"%";
+    const texts=data.map(s=>s.name+"  "+metric(s.values[i])+word);
+    dot.setAttribute("aria-label",date.slice(5)+" · "+texts.join(" · "));
     function show(){
-      tip.textContent=text;tip.hidden=false;
-      tip.style.left=Math.max(25,Math.min(75,x))+"%";
-      tip.style.top=Math.max(18,y)+"%";
+      clear();
+      markers.forEach(ms=>ms[i]?.classList.add("hot"));
+      tip.replaceChildren(node("b","",date),...texts.map((text,j)=>{
+        const line=node("div","trend-key",text);
+        line.style.setProperty("--tone",data[j].tone);
+        return line;
+      }));
+      tip.hidden=guide.hidden=false;
+      guide.style.left=x+"%";
+      const w=area.clientWidth;
+      tip.style.left=Math.max(0,Math.min(w-tip.offsetWidth,x/100*w+(x<60?14:-tip.offsetWidth-14)))+"px";
     }
     dot.onpointerenter=dot.onfocus=show;
-    dot.onblur=dot.onpointerleave=()=>{tip.hidden=true;};
+    dot.onblur=dot.onpointerleave=clear;
     area.append(dot);
   });
-  area.append(tip);
 }
 
-function showMetric(view) {
+function showMetric(view,order) {
   metricView=view;
   dashPage=0;
   for (const button of document.querySelectorAll("[data-metric]")) button.setAttribute("aria-pressed",String(button.dataset.metric===view));
   byId("dash-order").hidden=view==="comments";
   byId("comment-filters").hidden=view!=="comments";
-  if (view!=="comments") byId("dash-order").value=view==="plays"?"plays":"completion";
+  if (view!=="comments") byId("dash-order").value=order || (view==="plays"?"plays":"completion");
   if (dashboard.today) renderDashboard();
 }
 for (const button of document.querySelectorAll("[data-metric]")) button.onclick=()=>showMetric(button.dataset.metric);
@@ -3141,6 +3353,7 @@ function renderRanking(rows) {
   const header=node("div","rank-row rank-head");
   header.append(node("span","","作品"),...columns.map(([,name])=>node("span","",name)));
   list.replaceChildren(header);
+  const maxima=columns.map(([key])=>rows.reduce((m,w)=>Math.max(m,w[key]||0),1));
   for (const [i,w] of paginate(rows,list,pages,renderDashboard).entries()) {
     const row=node("div","rank-row"), info=node("div","rank-info"),copy=node("div");
     const title=node("strong","",w.title);
@@ -3151,9 +3364,13 @@ function renderRanking(rows) {
     copy.append(title,node("small","",[dashLabel(w.account),w.date,w.published?"":w.status].filter(Boolean).join(" · ")));
     info.append(node("span","rank-index",String(dashPage*10+i+1).padStart(2,"0")),copy);
     row.append(info);
-    for (const [key,label] of columns) {
+    for (const [index,[key,label]] of columns.entries()) {
       const value=node("span","",metricView==="rates"?formatRate(w[key],key):metric(w[key]));
       value.dataset.label=label;
+      if (Number.isFinite(w[key])) {
+        value.className="rank-measure";
+        value.style.setProperty("--length",100*w[key]/maxima[index]+"%");
+      }
       if (key==="play3s" && Number.isFinite(w.play3s)) value.title=w.play3sSource||"平台指标";
       row.append(value);
     }
@@ -3162,10 +3379,10 @@ function renderRanking(rows) {
 }
 for (const id of ["dash-account","dash-scope","dash-trend","dash-days","dash-order"]) byId(id).onchange=()=>{
   if (!dashboard.today) return;
-  if (id==="dash-order" && metricView==="plays" && rateFields.some(([key])=>key===byId(id).value)) {
+  if (id==="dash-order") {
     const value=byId(id).value;
-    showMetric("rates");
-    byId(id).value=value;
+    showMetric(rateFields.some(([key])=>key===value)?"rates":"plays",value);
+    return;
   }
   if (id==="dash-account" && !collecting) dashNotice("");
   dashPage=0;

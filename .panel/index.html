@@ -7,8 +7,8 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1">
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
   <link rel="apple-touch-icon" href="/icon.png?v=1">
-  <link rel="stylesheet" href="/panel.css?v=37">
-  <script src="/panel.js?v=52" defer></script>
+  <link rel="stylesheet" href="/panel.css?v=38">
+  <script src="/panel.js?v=53" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -50,8 +50,9 @@
     <div id="login-notice" role="status" hidden></div>
     <div id="wb-banner" role="status" hidden></div>
     <section id="analytics-board" aria-label="数据看板">
-      <div class="dash-head">
-        <div><h2>作品数据</h2><p id="dash-updated" class="dash-note">正在读取本地数据…</p></div>
+      <div class="dash-head dash-intro">
+        <div><h2>数据总览</h2><p id="dash-updated" class="dash-note">正在读取本地数据…</p></div>
+        <svg id="dash-wave" viewBox="0 0 520 90" preserveAspectRatio="none" aria-hidden="true"></svg>
         <div class="dash-tools">
           <select id="dash-account" aria-label="选择采集和查看的账号"><option value="">全部账号</option></select>
           <select id="dash-scope" aria-label="数据范围"><option value="published">已发布视频</option><option value="all">全部作品</option></select>
@@ -61,21 +62,37 @@
       </div>
       <p id="dash-message" role="status" hidden></p>
       <div id="dash-kpis"></div>
-      <div id="dash-rates" class="dash-card"></div>
       <div class="dash-panels">
-        <section class="dash-card">
-          <div class="dash-head"><h3>作品表现</h3>
+        <section class="dash-card trend-card">
+          <div class="dash-head"><h3 id="trend-title">播放趋势</h3>
             <div class="trend-tools">
               <select id="dash-trend" aria-label="趋势指标"><option value="release">发布表现</option><option value="plays">播放增量</option><option value="interactions">互动增量</option><option value="follows">涨粉增量</option></select>
               <select id="dash-days" aria-label="图表统计天数"><option value="14">近 14 天</option><option value="30">近 30 天</option><option value="7">近 7 天</option></select>
             </div>
           </div>
-          <p class="dash-note" id="trend-note">按发布日期汇总作品的累计播放量</p>
+          <div class="trend-meta"><div id="trend-legend"></div><p class="dash-note" id="trend-note">按发布日期汇总作品的累计播放量</p></div>
           <div id="dash-chart"></div>
         </section>
+        <section class="dash-card account-card">
+          <div class="dash-head"><h3>账号播放占比</h3><span id="account-summary" class="dash-note"></span></div>
+          <div class="account-breakdown">
+            <div id="play-ring"></div>
+            <div id="dash-accounts"></div>
+          </div>
+        </section>
+      </div>
+      <div id="dash-rates">
         <section class="dash-card">
-          <div class="dash-head"><h3>账号概览</h3><span class="dash-note">作品 / 播放</span></div>
-          <div id="dash-accounts"></div>
+          <div class="dash-head"><h3>观看质量</h3><span class="dash-note">按播放量加权</span></div>
+          <div id="quality-gauges"></div>
+        </section>
+        <section class="dash-card">
+          <div class="dash-head"><h3>互动构成</h3><span class="dash-note">互动率 <b id="interaction-value"></b></span></div>
+          <div id="interaction-bars"></div>
+        </section>
+        <section class="dash-card">
+          <div class="dash-head"><h3>播放时长分布</h3><span class="dash-note">平均 <b id="duration-value"></b></span></div>
+          <div id="duration-bars"></div>
         </section>
       </div>
       <section class="dash-card">
@@ -86,7 +103,14 @@
             <button type="button" data-metric="comments" aria-pressed="false">评论明细</button>
             <small id="dash-count"></small>
           </div>
-          <select id="dash-order" aria-label="视频数据排序"><option value="plays">播放量最高</option><option value="date">最新发布</option><option value="likes">点赞最多</option><option value="comments">评论最多</option><option value="completion">完播率最高</option><option value="interaction">互动率最高</option><option value="play3s">3 秒播放率最高</option><option value="avgTime">平均播放最久</option></select>
+          <select id="dash-order" aria-label="视频数据排序">
+            <option value="plays">播放量最高</option><option value="date">最新发布</option>
+            <option value="likes">点赞最多</option><option value="comments">评论最多</option>
+            <option value="forwards">分享最多</option><option value="favs">收藏 / 推荐最多</option>
+            <option value="completion">完播率最高</option><option value="interaction">互动率最高</option>
+            <option value="play3s">3 秒播放率最高</option><option value="avgTime">平均播放最久</option>
+            <option value="fastFlip">快划率最高</option>
+          </select>
         </div>
         <div id="comment-filters" hidden>
           <input type="search" id="comment-search" placeholder="搜索评论、昵称或作品" aria-label="搜索评论、昵称或作品">
