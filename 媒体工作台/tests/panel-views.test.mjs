@@ -101,14 +101,20 @@ test('多视图排版（画廊/表格/排期表/数据复盘）、亮暗主题�
   assert.match(await page.locator('#env-status').innerText(), /双端就绪/);
   assert.equal(await page.locator('#wb-banner .run-step').count(), 6);
   assert.equal(await page.locator('#wb-banner .run-step[data-state=active]').innerText(), '4\n封面设置');
-  assert.match(await page.locator('.work').first().locator('.work-matrix').innerText(), /@demoA · 12-20 14:30/);
-  assert.match(await page.locator('.work').first().locator('.work-matrix').innerText(), /运营甲 · 已到点/);
+  const card = page.locator('.work').first();
+  assert.equal(await card.locator('.target-icon').count(), 2);
+  assert.match(await card.locator('.work-title').getAttribute('title'), /@demoA · 12-20 14:30/);
+  assert.match(await card.locator('.target-icon[data-state=overdue]').getAttribute('aria-label'), /运营甲 · 已到点/);
+  await page.click('[data-view="table"]');
+  assert.match(await card.locator('.work-matrix').innerText(), /运营甲 · 已到点/);
+  await page.click('[data-view="grid"]');
 
   // 2. 亮暗主题切换
-  await page.click('#theme-toggle');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
   await page.click('#theme-toggle');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+  await page.click('#theme-toggle');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
 
   // 3. 逾期排期一键确认回流
   assert.equal(await page.locator('#overdue-bar').isVisible(), true);

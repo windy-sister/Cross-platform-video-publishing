@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,8 +7,8 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1">
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
   <link rel="apple-touch-icon" href="/icon.png?v=1">
-  <link rel="stylesheet" href="/panel.css?v=33">
-  <script src="/panel.js?v=48" defer></script>
+  <link rel="stylesheet" href="/panel.css?v=34">
+  <script src="/panel.js?v=49" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -17,12 +17,12 @@
         <svg class="brand-mark" width="34" height="34" viewBox="0 0 32 32" aria-hidden="true">
           <defs>
             <linearGradient id="brand-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#2962ff"/>
-              <stop offset="100%" stop-color="#5b46f6"/>
+              <stop offset="0%" stop-color="#7efde6"/>
+              <stop offset="100%" stop-color="#6495ff"/>
             </linearGradient>
           </defs>
-          <rect width="32" height="32" rx="9" fill="url(#brand-grad)"/>
-          <path d="M6 11.5 24.2 6a1.3 1.3 0 0 1 1.6 1.6L20 25a1.3 1.3 0 0 1-2.4.2l-3.1-6.1 7-9-9 7-6.7-3.3a1.25 1.25 0 0 1 .2-2.3Z" fill="#fff"/>
+          <path d="M2 14 27 2q4-1 3 3L18 30l-4-10L25 7 11 17z" fill="url(#brand-grad)"/>
+          <path d="m5 21 6-2-2 6-7 4z" fill="#769bff"/>
         </svg>
         <h1>发布工作台</h1>
       </div>
@@ -31,13 +31,14 @@
         <div class="env-pill" id="env-status" hidden title="本地桥接与平台就绪状态">
           <i aria-hidden="true"></i><span id="env-status-text">检测环境…</span>
         </div>
+        <button class="button icon-only" id="refresh" aria-label="刷新" title="刷新" type="button"><span data-icon="refresh"></span></button>
         <button class="button icon-only" id="theme-toggle" type="button" aria-label="切换深浅色外观" title="切换亮色 / 暗色主题"><span data-icon="theme"></span></button>
-        <button class="button upload-trigger" id="upload-open" type="button"><span data-icon="upload"></span><span>上传素材</span></button>
+        <button class="button icon-only" id="mark-open" type="button" aria-label="标注页面" aria-pressed="false" title="标注页面，复制修改要求"><span data-icon="mark"></span></button>
         <div class="login-picker">
-          <button class="button primary" id="login-open" type="button" data-task="login" aria-expanded="false" aria-controls="login-options">登录发布页<span data-icon="down"></span></button>
+          <button class="button" id="login-open" type="button" data-task="login" aria-expanded="false" aria-controls="login-options">登录发布页<span data-icon="down"></span></button>
           <div id="login-options" role="group" aria-label="选择登录平台和账号" hidden></div>
         </div>
-        <button class="button" id="refresh" aria-label="刷新" type="button"><span data-icon="refresh"></span><span>刷新</span></button>
+        <button class="button upload-trigger" id="upload-open" type="button" aria-label="上传素材"><span data-icon="upload"></span><span>上传素材</span></button>
       </div>
     </div>
   </header>
@@ -49,14 +50,27 @@
     <div id="batch-result" role="status" hidden></div>
     <section id="auto-plan" class="auto-plan" aria-label="全平台自动排期" hidden>
       <div class="auto-head">
+        <svg id="schedule-wave" viewBox="0 0 800 120" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="spectrum">
+              <stop stop-color="#46eeec" stop-opacity="0"/>
+              <stop offset=".24" stop-color="#50eedf"/>
+              <stop offset=".53" stop-color="#69aaff"/>
+              <stop offset=".74" stop-color="#9875ff"/>
+              <stop offset="1" stop-color="#7765fe" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+        </svg>
         <div class="auto-copy">
           <strong id="auto-total"></strong>
-          <p id="auto-summary"></p>
+          <p id="auto-cadence"><span data-icon="clock"></span><span id="slot-label"></span><span>先入池先发布</span></p>
         </div>
-        <button id="groups-open" class="text-button" type="button" hidden>账号分级</button>
-        <button id="auto-toggle" class="text-button" type="button" aria-controls="auto-details" aria-expanded="false">查看安排</button>
-        <button id="auto-start" class="button primary" type="button" disabled>一键全平台排期发布</button>
+        <div class="auto-actions">
+          <button id="auto-toggle" class="text-button" type="button" aria-controls="auto-details" aria-expanded="false">查看安排</button>
+          <button id="auto-start" class="button primary" type="button" disabled>一键全平台排期发布</button>
+        </div>
       </div>
+      <p id="auto-summary"></p>
       <div id="auto-details" hidden>
         <div class="auto-settings">
           <span>北京时间 · 每号每天最多 3 条，含周末</span>
@@ -69,7 +83,7 @@
     <section class="queue" id="queue" aria-label="作品管理">
       <div class="queue-heading">
         <div class="queue-top">
-          <h2>作品看板<span id="work-count"></span></h2>
+          <h2 class="sr-only">作品看板<span id="work-count"></span></h2>
           <div class="view-switch" id="view-switch" role="group" aria-label="切换排版视图">
             <button type="button" data-view="grid" aria-pressed="true" title="海报画廊卡片"><span data-icon="grid"></span><span>画廊</span></button>
             <button type="button" data-view="table" aria-pressed="false" title="紧凑巡检表格"><span data-icon="table"></span><span>表格</span></button>
@@ -82,11 +96,12 @@
             <div class="platforms" id="platforms" role="group" aria-label="按平台筛选"></div>
             <select id="tier-filter" aria-label="按账号级别筛选和排期" hidden></select>
             <select id="douyin-filter" aria-label="筛选抖音账号" hidden></select>
+            <button id="groups-open" class="text-button" type="button" aria-label="账号分级" title="账号分级" hidden><span data-icon="tune"></span></button>
           </div>
           <div class="filters">
-            <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="搜索作品或账号 ( / )" aria-label="搜索作品或账号"></label>
+            <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="搜索作品或账号" aria-label="搜索作品或账号"></label>
             <select id="sort-select" aria-label="排序方式" title="作品排序方式">
-              <option value="default">默认排序</option>
+              <option value="default">先入池优先</option>
               <option value="schedule">近期排期优先</option>
               <option value="modified">最新修改优先</option>
               <option value="title">按标题排序</option>
@@ -112,6 +127,17 @@
       <div id="analytics-board" class="analytics-board" hidden></div>
     </section>
   </main>
+
+  <div id="mark-help" hidden role="status">点击要修改的位置 · Esc 退出</div>
+  <div id="mark-pin" hidden aria-hidden="true"></div>
+  <dialog id="mark-dialog" aria-labelledby="mark-title">
+    <div class="dialog-header"><h2 id="mark-title">标注修改</h2><button class="close" id="mark-close" type="button" aria-label="关闭标注"><span data-icon="close"></span></button></div>
+    <form id="mark-form">
+      <label class="field"><span id="mark-target"></span><textarea id="mark-note" rows="3" placeholder="这里想怎么改？" required maxlength="1500"></textarea></label>
+      <p id="mark-message" role="status">复制后粘贴到 Codex 对话框发送。</p>
+      <button class="button primary" type="submit">复制修改要求</button>
+    </form>
+  </dialog>
 
   <dialog id="groups-dialog" aria-labelledby="groups-title">
     <div class="dialog-header">

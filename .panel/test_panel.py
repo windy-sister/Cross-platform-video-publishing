@@ -296,6 +296,18 @@ class LedgerAndGuardTests(ExampleAccountTests):
         self.assertEqual(server.wechat_aliases(wb),{"示例频道":"频道新名"})
         self.assertEqual(before,ledger.read_bytes())
 
+    def test_upload_order_survives_edit_and_move(self):
+        older = self.folder.parent / "更早入池"
+        shutil.copytree(self.folder, older)
+        (older / ".uploaded-at").write_text("1000.125", encoding="ascii")
+        (self.folder / ".uploaded-at").write_text("1001", encoding="ascii")
+        (older / "发布文案.txt").touch()
+        items = server.get_snapshot(self.tmp)["entries"]
+        self.assertEqual([item["uploadedAt"] for item in items], [1000.125, 1001])
+        server.move_entry_state(self.tmp, "待发布/测试作品", "发布中")
+        moved = next(e for e in server.get_snapshot(self.tmp)["entries"] if e["name"] == "测试作品")
+        self.assertEqual(moved["uploadedAt"], 1001)
+
     def test_ledger_update_and_state_move(self):
         server.update_ledger_row(self.tmp, "测试作品", updates={"抖音 @demoA": "已发布 · 2026-12-11 10:00"})
         new_id = server.move_entry_state(self.tmp, "待发布/测试作品", "发布中")
@@ -711,6 +723,8 @@ class LedgerAndGuardTests(ExampleAccountTests):
         self.assertEqual(res["warnings"], [])
         self.assertEqual(res["entry"]["scope"], "抖音「@demoA」")
         uploaded_dir = self.tmp / "待发布" / "新车_上传测试"
+        self.assertGreater(res["entry"]["uploadedAt"], 0)
+        self.assertEqual(float((uploaded_dir / ".uploaded-at").read_text()), res["entry"]["uploadedAt"])
         self.assertEqual((uploaded_dir / "新车成片.mp4").read_bytes(), video_bytes)
         self.assertTrue((uploaded_dir / "封面_3比4.png").is_file())
         self.assertTrue((uploaded_dir / "封面_4比3.png").is_file())

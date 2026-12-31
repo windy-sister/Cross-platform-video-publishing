@@ -14,6 +14,10 @@ let loading = false, sending = false;
 let visibleEntries = [];
 let activeView = "grid", overdueOnly = false, analyticsLoaded = false;
 const iconPaths = {
+  mark: "M21 13v3a3 3 0 0 1-3 3H9l-6 3V7a3 3 0 0 1 3-3h6 M17 4l3-2 2 2-2 3-8 8-4 1 1-4Z",
+  tune: "M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0m6 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
+  sun: "M7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5",
+  launch:"m3 11 18-8-8 18-2-8-8-2Zm8 2L21 3",
   down: "M6 9l6 6 6-6",
   left: "M15 6l-6 6 6 6",
   right: "M9 6l6 6-6 6",
@@ -333,7 +337,7 @@ function stopPreview() {
 
 function bindPreview(card, thumb, url) {
   card.addEventListener("pointerenter", event => {
-    if (event.pointerType === "touch" || byId("details").open || document.hidden) return;
+    if (event.pointerType === "touch" || marking || document.querySelector("dialog[open]") || document.hidden) return;
     stopPreview();
     const current = preview = {card};
     current.timer = setTimeout(() => {
@@ -359,14 +363,13 @@ window.addEventListener("blur", stopPreview);
 window.addEventListener("pagehide", stopPreview);
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopPreview(); });
 
-function buildWorkMatrix(entry) {
-  const wrap = node("div", "work-matrix");
+function workStatuses(entry) {
   const overdueSet = new Set((entry.overdueAccounts || []).map(o => o.name));
   const archived = entry.state === "已经发布";
   const nowMs = Date.parse(snapshot?.now || "") || Date.now();
   const active = (entry.accounts || []).filter(a => !/不发布|未登记/.test(a.status || ""));
   const list = active.length ? active : (entry.accounts || []).filter(a => !/不发布/.test(a.status || "")).slice(0, 2);
-  for (const acct of list) {
+  return list.map(acct=>{
     const isWx = acct.name === "微信视频号";
     const shortName = isWx
       ? (acct.status.match(/^(.+?)\s+(?:未提交|已排期|发布中|审核中|已发布|已发表|已提交|待核验)/)?.[1] || entry.suggestedWechat || "视频号")
@@ -384,13 +387,20 @@ function buildWorkMatrix(entry) {
     else if (label === "已排期" && stamp) shortState = stamp;
     else if (label === "已发布") shortState = acct.status.includes("按排期自动标记") ? "已发（按排期）" : "已发";
     else if (label === "未提交") shortState = "待发";
+    return {isWx,tone:isOverdue?"overdue":tone,detail:acct.name+" · "+displayRecord(acct.status),
+      text:shortName+" · "+shortState};
+  });
+}
+function buildWorkMatrix(statuses) {
+  const wrap = node("div", "work-matrix");
+  for (const {isWx,tone,text,detail} of statuses) {
     const chip = node("span", "acct-chip");
     chip.dataset.plat = isWx ? "wx" : "dy";
-    chip.dataset.tone = isOverdue ? "overdue" : tone;
-    chip.title = acct.name + " · " + displayRecord(acct.status);
+    chip.dataset.tone = tone;
+    chip.title = detail;
     const dot = node("i");
     dot.setAttribute("aria-hidden", "true");
-    chip.append(dot, document.createTextNode(shortName + " · " + shortState));
+    chip.append(dot, document.createTextNode(text));
     wrap.append(chip);
   }
   return wrap;
@@ -430,12 +440,7 @@ function workCard(entry) {
 
   const badges = node("span", "thumb-badges");
   const group=groupOf(entry);
-  if (group) badges.append(node("span","thumb-badge",group.tier));
-  if (entry.cover34 && entry.cover43) {
-    const b = node("span", "thumb-badge", "双封面");
-    b.dataset.tone = "ok";
-    badges.append(b);
-  } else if (!entry.cover34 && entry.state !== "已经发布") {
+  if (!entry.cover34 && entry.state !== "已经发布") {
     const b = node("span", "thumb-badge", "缺竖封");
     b.dataset.tone = "warn";
     badges.append(b);
@@ -451,7 +456,7 @@ function workCard(entry) {
   if (file?.url && !archiveMode && activeView === "grid") bindPreview(card, thumb, file.url);
   const title = node("strong", "work-title", entry.title);
   title.title = entry.title;
-  const matrix = buildWorkMatrix(entry);
+  const statuses = workStatuses(entry);
   const complete = isComplete(entry);
   const meta = node("span", "work-caption");
   const state = boardState(entry);
@@ -465,8 +470,24 @@ function workCard(entry) {
     const label = node("span","",names.join("、"));
     label.title = accounts.map((a,i) => names[i] + " · " + displayRecord(a.status)).join("\n");
     meta.append(label);
-  } else if (file) meta.append(node("span","", (file.size / 1048576).toFixed(1) + " MB"));
-  summary.append(thumb, title, matrix, meta);
+  } else if (activeView==="grid") {
+    const info=node("span","destinations",group?.tier || "");
+    for (const {isWx,tone,text,detail} of statuses) {
+      const platform=node("span","target-icon");
+      platform.dataset.state=tone;
+      platform.append(icon(isWx?"camera":"music"));
+      platform.title=detail;
+      platform.setAttribute("aria-label",text);
+      platform.setAttribute("role","img");
+      info.append(platform);
+    }
+    meta.append(info);
+  }
+  if (Number.isFinite(entry.uploadedAt)) title.title+="\n入池时间 "+batchClock(entry.uploadedAt*1000);
+  for (const status of statuses) title.title+="\n"+status.text;
+  summary.append(thumb,title);
+  if (activeView==="table") summary.append(buildWorkMatrix(statuses));
+  summary.append(meta);
   card.append(summary);
   if (!archiveMode) {
     const actions = node("div", "row-actions");
@@ -493,9 +514,17 @@ function earliestSchedule(entry) {
   return min;
 }
 
+// 同一账号先给最早入池的作品占档，显示排序、勾选顺序和素材修改时间不参与。
+function byUpload(a,b) {
+  return (a.uploadedAt ?? Infinity) - (b.uploadedAt ?? Infinity) || 0;
+}
 function sortEntries(list) {
   const mode = byId("sort-select")?.value || "default";
-  if (mode === "default") return list;
+  if (mode === "default") return [...list].sort((a,b)=>{
+    if (a.state==="已经发布" || b.state==="已经发布")
+      return Number(a.state==="已经发布")-Number(b.state==="已经发布");
+    return byUpload(a,b);
+  });
   const copy = [...list];
   if (mode === "schedule") copy.sort((a, b) => earliestSchedule(a) - earliestSchedule(b) || (b.modified || 0) - (a.modified || 0));
   else if (mode === "modified") copy.sort((a, b) => (b.modified || 0) - (a.modified || 0));
@@ -1804,7 +1833,7 @@ function batchCalendar(entries) {
   return {add,available,hasExact,softWarnings};
 }
 
-function nextAutoSlot(target,calendar,now) {
+function nextAutoSlot(target,calendar,now,after="") {
   if (!Number.isFinite(now)) return "";
   const earliest=now+(target.dy?135:20)*60000;
   const last=now+14*batchDay;
@@ -1812,7 +1841,7 @@ function nextAutoSlot(target,calendar,now) {
   for (let day=batchMillis(batchClock(earliest).slice(0,10)+" 00:00"); day<=last; day+=batchDay) {
     for (const hm of slots) {
       const stamp=batchClock(day).slice(0,10)+" "+hm;
-      if (batchMillis(stamp)>=earliest && batchMillis(stamp)<=last && calendar.available(target,stamp)) return stamp;
+      if (stamp>after && batchMillis(stamp)>=earliest && batchMillis(stamp)<=last && calendar.available(target,stamp)) return stamp;
     }
   }
   return "";
@@ -1908,7 +1937,7 @@ function assignedTargets(entry,wb) {
 function makeAutoPlan(pool,wb,tier="") {
   const now=Date.parse(pool.now),calendar=batchCalendar(pool.entries);
   const rows=[],skipped=[],seen=new Set();
-  for (const entry of pool.entries) {
+  for (const entry of [...pool.entries].sort(byUpload)) {
     if (tier && groupOf(entry,wb)?.tier!==tier) continue;
     if (!canArchive(entry)) continue;
     const pending=entry.accounts.filter(a=>/未提交/.test(a.status) && !a.status.includes("不发布"));
@@ -1950,6 +1979,17 @@ function makeAutoPlan(pool,wb,tier="") {
 }
 
 const autoButton=byId("auto-start"),autoToggle=byId("auto-toggle");
+// 等距光线只绘制一次，动效由 CSS 控制，避免刷新时替换标注目标。
+const wave=byId("schedule-wave");
+for (let i=0;i<38;i++) {
+  const path=document.createElementNS(wave.namespaceURI,"path");
+  const t=i/37;
+  path.setAttribute("d","M0 "+(68+t*42)+" C160 "+(162-83*t)+" 202 "+(-93+192*t)+" 385 "+(56+t*24)+
+    " S620 "+(-62+230*t)+" 800 "+(48+t*44));
+  path.setAttribute("stroke","url(#spectrum)");
+  path.setAttribute("stroke-opacity",i%12===0?".85":".35");
+  wave.append(path);
+}
 let autoPlan=null,autoStarting=false;
 function renderAutoPlan() {
   const panel=byId("auto-plan");
@@ -1964,11 +2004,15 @@ function renderAutoPlan() {
   autoButton.disabled=!!(blocked || autoStarting || !rows.length || sending || workbench.activeRun?.status==="running");
   const count=new Set(rows.map(r=>r.entry.id)).size;
   const dy=rows.filter(r=>r.target.dy).length;
-  byId("auto-total").textContent=(tierFilter.value || "全池")+"排期 · "+count+" 部作品 · "+groups.size+" 个账号";
+  const total=byId("auto-total"), name=(tierFilter.value || "全池")+"排期";
+  const counts=" · "+count+" 部作品 · "+groups.size+" 个账号";
+  if (total.textContent!==name+counts) total.replaceChildren(node("span","",name),counts);
+  byId("slot-label").textContent=activeBatchTimes().join("  /  ");
+  byId("auto-summary").hidden=!blocked && !skipped.length && byId("auto-details").hidden;
   byId("auto-summary").textContent=blocked ? "请刷新并检查台账后再发布" :
-    "抖音 "+dy+" 条 · 视频号 "+(rows.length-dy)+" 条"+(skipped.length?" · 跳过 "+skipped.length+" 项":"")+
-    "　"+activeBatchTimes().join(" / ")+" · 含周末";
-  autoButton.textContent="一键"+(tierFilter.value || "全平台")+"排期发布"+(rows.length?"（"+rows.length+"）":"");
+    "抖音 "+dy+" 条 · 视频号 "+(rows.length-dy)+" 条"+(skipped.length?" · 跳过 "+skipped.length+" 项":"");
+  const action=(tierFilter.value || "全平台")+"排期发布"+(rows.length?" ("+rows.length+")":"");
+  if (autoButton.textContent!==action) autoButton.replaceChildren(icon("launch"),action);
   if (byId("auto-details").hidden) return;
   const list=byId("auto-rows");
   list.replaceChildren();
@@ -2089,7 +2133,7 @@ function updateBatchPlan() {
 function openBatchPlan() {
   if (!batchMode || !archiveIds.size || batchRunning) return;
   const entries=new Map(visibleEntries.map(e=>[e.id,e]));
-  const selected=Array.from(archiveIds,id=>entries.get(id)).filter(Boolean);
+  const selected=Array.from(archiveIds,id=>entries.get(id)).filter(Boolean).sort(byUpload);
   batchRows=selected.flatMap(entry=>{
     const group=activePlatform==="all" && !batchFilter.value && groupOf(entry);
     if (group) {
@@ -2290,6 +2334,7 @@ async function checkBatch(rows) {
   const calendar=batchCalendar(pool.entries);
   const now=Date.parse(pool.now);
   if (!Number.isFinite(now)) throw new Error("无法核对当前时间。");
+  const lastAuto=new Map();
   for (const row of rows) {
     const {entry,target}=row;
     const live=pool.entries.find(e=>e.id===entry.id);
@@ -2298,10 +2343,13 @@ async function checkBatch(rows) {
       throw new Error("《"+entry.title+"》素材、账号或发布状态已变化，请重新选择。");
     }
     // 长队列可能跨过平台最短提前量。自动计划只顺延原账号，不改用户手填的时刻。
-    if ((row.auto || (row.resumed && !row.custom)) && (batchMillis(row.schedule)<now+(target.dy?125:10)*60000 || !calendar.available(target,row.schedule))) {
-      row.schedule=nextAutoSlot(target,calendar,now);
+    const previous=lastAuto.get(target.id) || "";
+    if ((row.auto || (row.resumed && !row.custom)) && (batchMillis(row.schedule)<now+(target.dy?125:10)*60000 ||
+        row.schedule<=previous || !calendar.available(target,row.schedule))) {
+      row.schedule=nextAutoSlot(target,calendar,now,previous);
       if (!row.schedule) throw new Error("未来 14 天内没有可用档期");
     }
+    if (!row.custom) lastAuto.set(target.id,row.schedule);
     const schedule=row.schedule;
     const dt=batchMillis(schedule);
     const conflict=row.custom ? calendar.hasExact(target,schedule) : !calendar.available(target,schedule);
@@ -2791,12 +2839,14 @@ byId("archive-all").onchange = event => {
 function applyTheme(theme) {
   const next = theme === "dark" ? "dark" : "light";
   document.documentElement.dataset.theme = next;
+  byId("theme-toggle").replaceChildren(icon(next==="dark"?"sun":"theme"));
   try { localStorage.setItem("workbench.theme", next); } catch {}
 }
 try {
   const savedTheme = localStorage.getItem("workbench.theme");
-  if (savedTheme === "dark") document.documentElement.dataset.theme = "dark";
+  if (savedTheme === "light") document.documentElement.dataset.theme = "light";
 } catch {}
+if (document.documentElement.dataset.theme==="dark") byId("theme-toggle").replaceChildren(icon("sun"));
 byId("theme-toggle")?.addEventListener("click", () => {
   applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 });
@@ -2879,6 +2929,7 @@ function renderScheduleMatrix() {
   }
 
   const dates = [...overdueDates].sort();
+  const candidates=snapshot.entries.filter(e=>e.state!=="已经发布").sort(byUpload);
   const startDayMs = batchMillis(todayStr + " 00:00");
   for (let d = 0; d < 14; d++) {
     dates.push(batchClock(startDayMs + d * batchDay).slice(0, 10));
@@ -2926,7 +2977,7 @@ function renderScheduleMatrix() {
         list.append(card);
       }
       if (dateStr >= todayStr && items.length < 3) {
-        const candidate = snapshot.entries.find(e => (!group || groupOf(e)?.tier===group.tier) && e.state !== "已经发布" && e.ready && (col.dy
+        const candidate = candidates.find(e => (!group || groupOf(e)?.tier===group.tier) && e.ready && (col.dy
           ? e.accounts.some(a => a.name === col.label && /未提交/.test(a.status))
           : e.accounts.some(a => a.name === "微信视频号" && /未提交/.test(a.status) && (!e.suggestedWechat || e.suggestedWechat === col.wxName))));
         if (candidate) {
@@ -3009,6 +3060,7 @@ async function renderAnalyticsBoard(forceReload = false) {
 }
 
 document.addEventListener("keydown", event => {
+  if (marking) return;
   const tag = document.activeElement?.tagName || "";
   const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag) || document.activeElement?.isContentEditable;
   if (event.key === "/" && !editing && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -3018,6 +3070,95 @@ document.addEventListener("keydown", event => {
     event.preventDefault();
     byId(event.key === "ArrowLeft" ? "detail-prev" : "detail-next")?.click();
   }
+});
+
+// 本地标注只生成可复制的文字；选点时隔离底层的发布、归档和视频交互。
+const markButton=byId("mark-open"),markDialog=byId("mark-dialog"),markPin=byId("mark-pin");
+let marking=false, markedElement=null;
+const markSurface=node("div");
+markSurface.id="mark-surface";
+markSurface.tabIndex=-1;
+function setMarking(enabled) {
+  marking=enabled;
+  markButton.setAttribute("aria-pressed",String(enabled));
+  byId("mark-help").hidden=!enabled;
+  stopPreview();
+  if (enabled) {
+    closeLoginMenu();
+    document.body.append(markSurface);
+    markSurface.focus({preventScroll:true});
+    positionMark(innerWidth/2,innerHeight/2);
+  } else {
+    markSurface.remove();
+    markedElement?.classList.remove("marked");
+    markedElement=null;
+    markPin.hidden=true;
+    markButton.focus({preventScroll:true});
+  }
+}
+function positionMark(x,y) {
+  markPin.style.left=x+"px";
+  markPin.style.top=y+"px";
+  markPin.hidden=false;
+}
+function markElement(event) {
+  positionMark(event.clientX,event.clientY);
+  const target=document.elementsFromPoint(event.clientX,event.clientY)
+    .find(el=>el!==markSurface && !el.closest("#mark-help,#mark-pin"));
+  const el=target?.closest(".thumb,.work-title,.work-caption,button,select,label,.acct-chip,.auto-copy,.auto-row,[id]") || target;
+  if (el!==markedElement) {
+    markedElement?.classList.remove("marked");
+    markedElement=el;
+    el?.classList.add("marked");
+  }
+  return el;
+}
+markButton.onclick=()=>setMarking(!marking);
+markSurface.onpointermove=markElement;
+markSurface.onkeydown=event=>{
+  if (event.key==="Tab") setMarking(false);
+};
+markSurface.onpointerleave=()=>{if (!markDialog.open) markPin.hidden=true;};
+markSurface.onclick=event=>{
+  const el=markElement(event);
+  if (!el || el===markButton) return setMarking(false);
+  const rect=el.getBoundingClientRect();
+  const percent=(n,size)=>Math.round(100*n/Math.max(size,1))+"%";
+  const spot=percent(event.clientX-rect.left,rect.width)+", "+percent(event.clientY-rect.top,rect.height);
+  const work=el.closest(".work")?.querySelector(".work-title")?.textContent;
+  const role=el.matches(".thumb")?"封面":el.getAttribute("aria-label") || el.innerText?.trim().slice(0,40) || el.tagName;
+  const selector=el.id?"#"+el.id:el.classList[0]?"."+el.classList[0]:el.tagName;
+  byId("mark-target").textContent=[work,role,selector,spot,innerWidth+"×"+innerHeight].filter(Boolean).join(" · ");
+  byId("mark-help").hidden=true;
+  markDialog.classList.toggle("place-left",event.clientX>innerWidth/2);
+  markDialog.classList.toggle("place-top",event.clientY>innerHeight/2);
+  byId("mark-note").value="";
+  byId("mark-message").textContent="复制后粘贴到 Codex 对话框发送。";
+  markDialog.showModal();
+  byId("mark-note").focus();
+};
+byId("mark-form").onsubmit=async event=>{
+  event.preventDefault();
+  const note=byId("mark-note").value.trim();
+  if (!note) return;
+  const text="发布工作台 · "+byId("mark-target").textContent+"\n"+note;
+  try {
+    await navigator.clipboard.writeText(text);
+    markDialog.close();
+    showLoginNotice("修改要求已复制，请粘贴到 Codex 对话框。");
+  } catch {
+    const message=byId("mark-message");
+    const copy=node("textarea");
+    copy.readOnly=true;
+    copy.value=text;
+    message.replaceChildren("请手动复制以下内容",copy);
+    copy.select();
+  }
+};
+byId("mark-close").onclick=()=>markDialog.close();
+markDialog.onclose=()=>setMarking(false);
+document.addEventListener("keydown",event=>{
+  if (event.key==="Escape" && marking && !markDialog.open) setMarking(false);
 });
 
 byId("search").addEventListener("input",renderQueue);

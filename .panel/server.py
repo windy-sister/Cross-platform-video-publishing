@@ -521,6 +521,26 @@ def extract_wechat_account(scope_text, ledger_status):
     return ""
 
 
+def upload_time(root, state, directory, videos):
+    """入池时间独立于封面、文案和后续目录移动。旧作品优先取本机创建时间。"""
+    folder = root / state / directory
+    marker = folder / ".uploaded-at"
+    if directory and marker.is_file() and not marker.is_symlink():
+        try:
+            stamp = float(marker.read_text(encoding="ascii"))
+            if 0 < stamp < 253402300800:
+                return stamp
+        except (OSError, ValueError):
+            pass
+    source = folder if directory or not videos else videos[0]
+    stat = source.stat()
+    if hasattr(stat, "st_birthtime"):
+        return stat.st_birthtime
+    if os.name == "nt":
+        return stat.st_ctime
+    return min((v.stat().st_mtime for v in videos), default=stat.st_mtime)
+
+
 def collect_entry(root, state, name, directory, files, row, aliases=None):
     files = [path for path in files if path.is_file() and path.resolve().is_relative_to(root)]
     videos = sorted(
@@ -580,6 +600,7 @@ def collect_entry(root, state, name, directory, files, row, aliases=None):
         "missing": missing,
         "accounts": accounts,
         "note": row.get("备注", ""),
+        "uploadedAt": upload_time(root, state, directory, videos),
         "modified": max((p.stat().st_mtime for p in files), default=0),
     }
 
@@ -708,7 +729,8 @@ def _get_snapshot(root):
     for name, row in rows.items():
         if name not in discovered:
             issues.append(f"台账里的「{row['作品']}」缺少对应素材目录。")
-    entries.sort(key=lambda entry: (STATES.index(entry["state"]), -entry["modified"]))
+    entries.sort(key=lambda entry: (STATES.index(entry["state"]),
+                                    -entry["modified"] if entry["state"] == "已经发布" else entry["uploadedAt"]))
     now = datetime.now(BEIJING)
     upcoming = []
     for entry in entries:
@@ -1368,6 +1390,7 @@ def create_entry_from_upload(root, fields, files, staging_dir):
         raise ValueError("无效的目标目录")
     if final_dir.exists():
         raise ValueError(f"待发布中已存在「{folder_name}」")
+    (target_stage / ".uploaded-at").write_text(str(datetime.now(BEIJING).timestamp()), encoding="ascii")
     shutil.move(str(target_stage), str(final_dir))
 
     # Build initial ledger statuses

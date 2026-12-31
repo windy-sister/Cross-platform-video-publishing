@@ -67,6 +67,51 @@ async function preview(page,filter) {
   return page.locator('#batch-plan time').allTextContents();
 }
 
+for (const auto of [true,false]) test((auto?'全池':'手动批量')+'按入池时间排期，不受修改和展示顺序影响',async t=>{
+  const items=[3,2,1].map(i=>{
+    const item={...entry(i),uploadedAt:1000+i,modified:2000+i};
+    item.accounts[1].status=item.accounts[2].status='不发布';
+    return item;
+  });
+  const {page,calls}=await setup(t,items,0,false,true);
+  await page.setViewportSize({width:1360,height:810});
+  assert.equal(await page.locator('.work-title').first().innerText(),'作品1');
+  await page.selectOption('#sort-select','modified');
+  assert.equal(await page.locator('.work-title').first().innerText(),'作品3');
+  if (auto) await page.click('#auto-start');
+  else {
+    await page.click('#batch-start');
+    await preview(page,'dy/a');
+    await page.click('#batch-confirm');
+  }
+  await page.locator('#batch-result').filter({hasText:'已确认排期 3 / 3'}).waitFor({timeout:9500});
+  assert.deepEqual(calls.map(c=>c.videoFile),['成片1.mp4','成片2.mp4','成片3.mp4']);
+  assert.deepEqual(calls.map(c=>c.schedule),['08:00','14:30','21:00'].map(s=>stamp+' '+s));
+});
+
+test('标注光标跟随鼠标，选取发布按钮只复制修改要求，Esc 退出',async t=>{
+  const {page,calls}=await setup(t,[pairedEntry(0)],0,false,true);
+  await page.setViewportSize({width:1280,height:800});
+  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>window.testNote=value}}));
+  await page.click('#mark-open');
+  const box=await page.locator('#auto-start').boundingBox();
+  const x=Math.round(box.x+box.width/2),y=Math.round(box.y+box.height/2);
+  await page.mouse.move(x,y);
+  await page.locator('#auto-start.marked').waitFor();
+  const pin=await page.locator('#mark-pin').boundingBox();
+  assert.equal(pin.x+pin.width/2,x);
+  assert.equal(pin.y+pin.height/2,y);
+  await page.mouse.click(x,y);
+  await page.fill('#mark-note','调整按钮宽度');
+  await page.click('#mark-form button');
+  await page.waitForSelector('#mark-surface',{state:'detached'});
+  assert.match(await page.evaluate(()=>window.testNote),/#auto-start.*\n调整按钮宽度/);
+  await page.click('#mark-open');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('#mark-pin'),false);
+  assert.deepEqual(calls,[]);
+});
+
 const pairs=[
   {tier:'一级号',douyin:'a',wechat:'运营甲',available:true},
   {tier:'二级号',douyin:'b',wechat:'运营乙',available:true},
