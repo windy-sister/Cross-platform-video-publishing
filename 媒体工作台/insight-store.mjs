@@ -10,22 +10,22 @@ export function intervalFor(date,now) {
 }
 
 export function priority(work,old,now) {
+  if (old?.detailPending) return .5; // 先读尚未尝试的作品，避免每轮都卡在同一批。
   if (!old?.checkedAt || old.checkedAt>now) return 4;
-  if (old.checkedComments!==work.comments) return 3;
   const base=old.checkedPlays;
   if (base!=null && work.plays-base>=Math.max(100,base*.2)) return 2;
   return now-old.checkedAt>=intervalFor(work.date,now)?1:0;
 }
 
-function previous(file,platform,label,identity) {
+function previous(file,platform,key,label,identity) {
   try {
     const time=Math.min(Date.now(),fs.statSync(file).mtimeMs);
     const data=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
     const owner=data.account;
     if (!data.insightsVersion || (platform==='wechat'?
-        owner.finder!==label || owner.finderId!==identity : owner.label!==label)) return [];
-    return data.works.filter(w=>Array.isArray(w.threads) && (w.comments===0 || w.commentsComplete) &&
-      (platform==='wechat' || !w.plays || w.play3s!=null)).map(w=>({...w,checkedAt:time,checkedComments:w.comments,checkedPlays:w.plays}));
+        owner.finder!==label || owner.finderId!==identity : owner.label!==label || owner.key!==key)) return [];
+    return data.works.filter(w=>!w.detailPending && w.play3s!=null)
+      .map(w=>({id:w.id,play3s:w.play3s,play3sSource:w.play3sSource,checkedAt:time,checkedPlays:w.plays}));
   } catch {return [];}
 }
 
@@ -52,26 +52,24 @@ export async function syncDetails({directory,platform,key,label,identity='',snap
     await verify();
     const start=now(),old=new Map(),queue=[];
     const owner=db.prepare('SELECT owner FROM accounts WHERE account=?').get(account);
-    if (owner && owner.owner===identity) {
-      for (const {id,body} of db.prepare('SELECT id,body FROM works WHERE account=?').all(account)) old.set(id,JSON.parse(body));
-    } else if (!owner && snapshot) {
-      for (const row of previous(snapshot,platform,label,identity)) old.set(String(row.id),row);
+    if (targets.length && owner?.owner===identity) {
+      for (const {id,body} of db.prepare('SELECT id,body FROM works WHERE account=?').all(account))
+        old.set(id,JSON.parse(body));
+    } else if (targets.length && !owner && snapshot) {
+      for (const row of previous(snapshot,platform,key,label,identity)) old.set(String(row.id),row);
     }
     for (const target of targets) {
-      const w=target.work,prior=old.get(String(w.id)),rank=priority(w,prior,start),freshRate=w.play3s!=null;
+      const w=target.work,prior=old.get(String(w.id));
+      if (w.play3s!=null || !(w.plays>0)) continue;
       if (prior) {
-        for (const k of ['checkedAt','checkedComments','checkedPlays']) w[k]=prior[k];
-        if (w.comments!==0 && Array.isArray(prior.threads)) {
-          w.threads=prior.threads;
-          w.commentsComplete=prior.commentsComplete && prior.checkedComments===w.comments;
-        }
-        if (w.play3s==null && prior.play3s!=null) {
+        for (const k of ['checkedAt','checkedPlays','detailPending']) w[k]=prior[k];
+        if (prior.play3s!=null) {
           w.play3s=prior.play3s;
           w.play3sSource=prior.play3sSource;
         }
       }
-      if (w.comments===0) {w.threads=[];w.commentsComplete=true;}
-      if (rank) queue.push({target,rank,freshRate});
+      const rank=priority(w,prior,start);
+      if (rank) queue.push({target,rank});
     }
     queue.sort((a,b)=>b.rank-a.rank || String(b.target.work.date).localeCompare(String(a.target.work.date)));
     const save=db.prepare('INSERT OR REPLACE INTO works VALUES(?,?,?)');
@@ -82,37 +80,31 @@ export async function syncDetails({directory,platform,key,label,identity='',snap
       db.prepare('DELETE FROM works WHERE account=?').run(account);
       works.forEach(put);
     });
-    log('已读取 '+works.length+' 条作品 · 复用 '+(targets.length-queue.length)+' 条明细');
-    let failures=0,consecutive=0,added=0;
-    for (const [i,{target,freshRate}] of queue.entries()) {
+    log('已读取 '+works.length+' 条作品'+(targets.length?' · 待读取 '+queue.length+' 条留存':''));
+    let failures=0,consecutive=0;
+    for (const [i,{target}] of queue.entries()) {
       check();
       const w=target.work;
-      const candidate={...w,threads:[],commentsComplete:w.comments===0};
-      if (!freshRate && platform==='douyin') {candidate.play3s=null;delete candidate.play3sSource;}
-      const step=(platform==='douyin'?'读取评论与留存 ':'读取视频号评论 ')+(i+1)+' / '+queue.length;
-      log(step);
-      let last=now();
-      if (i && delay && (w.comments!==0 || (!freshRate && w.plays>0))) await new Promise(resolve=>setTimeout(resolve,delay));
+      const candidate={...w,play3s:null};
+      delete candidate.play3sSource;
+      log('读取留存 '+(i+1)+' / '+queue.length);
+      if (i && delay) await new Promise(resolve=>setTimeout(resolve,delay));
+      check();
       try {
-        await read({...target,work:candidate},n=>{
-          check();
-          if (now()-last>=5000) {log(step+' · 本条已读 '+n+' 条评论');last=now();}
-        });
+        await read({...target,work:candidate});
       } catch (err) {
-        if (!err.recoverable || ++consecutive>=3) throw err;
+        if (!err.recoverable) throw err;
         failures++;
-        w.commentsComplete=false;
+        w.detailPending=true;
         put(w);
-        log('本条明细暂不可用，保留上次数据，下次补采');
+        log('本条待补采 · '+err.message,'WARN');
+        if (++consecutive>=3) throw Error('连续三条明细异常，停止采集 · '+err.message);
         continue;
       }
       consecutive=0;
-      const prior=old.get(String(w.id));
-      if (prior && (Array.isArray(prior.threads) || prior.comments===0)) {
-        const known=new Set((prior.threads||[]).map(c=>c.id));
-        added+=candidate.threads.filter(c=>!c.mine && !known.has(c.id)).length;
-      }
-      Object.assign(w,candidate,{checkedAt:now(),checkedComments:w.comments,checkedPlays:w.plays});
+      Object.assign(w,candidate,{checkedAt:now(),checkedPlays:w.plays});
+      if (w.play3s==null) delete w.play3sSource;
+      delete w.detailPending;
       put(w);
     }
     check();
@@ -128,7 +120,6 @@ export async function syncDetails({directory,platform,key,label,identity='',snap
         sum(['likes','comments','forwards','favs']),sum(['followGain']));
       db.prepare('UPDATE accounts SET updated=?,finished=? WHERE account=?').run(finished,failures?0:1,account);
     });
-    if (added) log('新增收到的评论 '+added+' 条');
     if (failures) log('待补采明细 '+failures+' 条');
   } finally {db.close();}
 }

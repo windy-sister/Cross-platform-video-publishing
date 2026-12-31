@@ -1,6 +1,6 @@
 // 顺带采集当前登录视频号的作品数据（只读，不发布、不改数据）
 // 用法：node tools/sph/collect-data.mjs <调试端口> [目标视频号昵称] [--out 输出根目录]
-// 复用已登录的视频号助手会话，直接分页读取作品和评论，不切换路由。
+// 复用已登录的视频号助手会话，直接分页读取作品，不切换路由。
 import fs from 'node:fs';
 import path from 'node:path';
 import {wechatMetrics,numeric} from './video-insights.mjs';
@@ -196,16 +196,14 @@ const dir = path.join(OUT_ROOT, safe(who.finder), day);
 fs.mkdirSync(dir, { recursive: true });
 
 if (args.includes('--insights')) {
-  const {collectWechatInsights}=await import('./wechat-insights.mjs');
   const {syncDetails}=await import('./insight-store.mjs');
   await syncDetails({directory:path.basename(OUT_ROOT)==='sph'?path.dirname(OUT_ROOT):OUT_ROOT,platform:'wechat',key:who.finder,label:who.finder,
-    identity:who.finderId,snapshot:path.join(dir,'data.json'),works,log:T,
-    targets:works.map((work,i)=>({work,post:posts[i]})).filter(t=>!t.work.scheduled && t.work.comments>0),
+    identity:who.finderId,works,log:T,targets:[],
     verify:async()=>{
       const after=await pageAuth(chosenPage);
       if (!after || after.finder!==who.finder || after.finderId!==who.finderId) throw Error('视频号身份已变化，停止采集');
-    },
-    read:({work,post},progress)=>collectWechatInsights(evalIn,[post],[work],who,()=>{},progress)});
+    }
+  });
 }
 
 // 合并同一天已有快照：单次采集可能只抓到第一页，不能把之前扩展/分页采到的作品覆盖掉
@@ -215,16 +213,13 @@ try {
   existingWorks = Array.isArray(old.works) ? old.works : [];
 } catch {}
 const byId = new Map();
-for (const w of existingWorks) { if (w && w.id) byId.set(String(w.id), w); }
-for (const w of works) {
-  if (!w?.id) continue;
-  const old=byId.get(String(w.id));
-  if (old?.threads?.length && !w.threads && w.comments>0) {
-    w.threads=old.threads;
-    w.commentsComplete=false;
+for (const w of existingWorks) {
+  if (w?.id) {
+    const {threads,commentsComplete,checkedComments,...metrics}=w;
+    byId.set(String(w.id),metrics);
   }
-  byId.set(String(w.id),w);
 }
+for (const w of works) if (w?.id) byId.set(String(w.id),w);
 const merged = [...byId.values()].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 if (existingWorks.length) T(`合并已有 ${existingWorks.length} 条 + 本次 ${works.length} 条 → ${merged.length} 条`);
 
@@ -239,7 +234,9 @@ const stats = {
   avgFastFlip: Number(avg('fastFlip').toFixed(2)),
 };
 
-const rawText = JSON.stringify(firstPage);
+// 仅保留旧版看板识别定时作品所需的字段。
+const rawText=JSON.stringify({data:{list:digPosts(firstPage).map(({exportId,objectId,effectiveTime,handleStatus})=>
+  ({exportId,objectId,effectiveTime,handleStatus}))}});
 fs.writeFileSync(path.join(dir, 'account.json'), JSON.stringify({ ...who, capturedAt: new Date().toISOString(), outputDir: dir }, null, 2), 'utf8');
 fs.writeFileSync(path.join(dir, 'post_list.raw.json'), rawText, 'utf8');
 const temp=path.join(dir,'data.json.tmp');

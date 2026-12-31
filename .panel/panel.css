@@ -1046,16 +1046,10 @@ html[data-theme=dark]:has(#analytics-board:not([hidden])) {
   .dash-tip {padding:8px}
   .dash-tip .trend-key {font-size:11px}
 }
-.metric-tabs,#comment-filters,.comment-row>div {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.metric-tabs {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .metric-tabs button {padding:7px 12px;color:var(--muted);border-radius:9px;font-size:14px}
 .metric-tabs [aria-pressed=true] {font-weight:600;color:var(--accent);background:var(--active-bg)}
 #dash-info {line-height:1.7;margin-top:10px}
-#comment-filters {margin-top:16px}
-#comment-search {background:var(--surface-alt);border-radius:9px;border:1px solid var(--line);padding:8px 12px;flex:1;font-size:13px}
-.comment-row {padding:15px 5px;overflow-wrap:anywhere;font-size:14px;border-top:1px solid var(--line)}
-.comment-row strong {color:var(--accent);font-size:13px}
-.comment-row p {white-space:pre-wrap;margin:8px 0;line-height:1.6}
-.comment-row blockquote {margin:9px 0 0;padding:7px 12px;border-left:2px solid var(--accent);color:var(--muted);font-size:13px;background:var(--surface-alt)}
 @media(max-width:650px) {
   .metric-tabs {gap:4px}
   .metric-tabs button {font-size:12px;padding:6px}

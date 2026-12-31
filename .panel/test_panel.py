@@ -111,6 +111,36 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(account["history"], [{"date": "2026-03-08", "plays": 5, "interactions": 1, "follows": 2}])
         self.assertEqual(server.read_account_videos(self.wb, [], {"test": {"label":"其他"}})["accounts"][0]["works"], [])
 
+    def test_queue_safe_diagnostics_and_partial(self):
+        directory = server.collection_dir(self.root)
+        def simulate(run_id, lines, exit_code):
+            accounts = {"douyin/example": "仅供测试"}
+            rec = {"id": run_id, "status": "running"}
+            command = [sys.executable, "-X", "utf8", "-c", f"print({lines!r});raise SystemExit({exit_code})"]
+            worker = server.Collection(directory, rec, accounts, lambda *_: (command, self.root), server.RUN_LOCK)
+            worker.start()
+            self.wait_done(rec)
+            trace = worker.diagnostics.read_text(encoding="utf-8")
+            self.assertNotIn("仅供测试", trace)
+            self.assertNotIn("private-response", trace)
+            self.assertNotIn("private-response", str(rec))
+            return rec["status"], rec["collection"]["douyin/example"]
+
+        status, result = simulate("sync-test1", "[INFO] 读取留存 1 / 52\n"
+                "[WARN] 本条待补采 · 留存曲线：等待超时 private-response\n"
+                "[INFO] 采集阶段 · 本地存储\n[INFO] 待补采明细 1 条", 0)
+        self.assertEqual((status, result["state"], result["missing"]), ("partial", "待补采", 1))
+        self.assertEqual(result["reason"], "留存曲线：等待超时")
+        self.assertEqual(result["at"], "读取留存 1 / 52")
+        status, result = simulate("sync-test2", "[INFO] 采集阶段 · 核验账号\n"
+                "[ERROR] 需要安全验证 HTTP 403 private-response", 1)
+        self.assertEqual((status, result["state"], result["at"]), ("failed", "待验证", "核验账号"))
+        self.assertIn("HTTP 403", result["reason"])
+        _, result = simulate("sync-test3", "[ERROR] 留存曲线：抖音请求频繁 · HTTP 429，平台码 1001", 1)
+        self.assertEqual(result["state"], "稍后重试")
+        self.assertIn("留存曲线", result["reason"])
+        self.assertIn("平台码 1001", result["reason"])
+
 
 class CopyParserTests(unittest.TestCase):
     def test_markdown_copy_zero_leakage(self):
@@ -1102,7 +1132,9 @@ class LedgerAndGuardTests(ExampleAccountTests):
         self.assertEqual([w["published"] for w in a["works"]], [True, False, False])
         self.assertEqual(a["works"][0]["interaction"], 8)
         self.assertEqual(a["works"][0]["play3s"], 60.5)
-        self.assertEqual(a["works"][0]["threads"][0]["text"], "测试")
+        self.assertNotIn("threads", a["works"][0])
+        self.assertNotIn("commentState", a)
+        self.assertEqual(a["works"][0]["comments"], 1)
         self.assertIsNone(a["works"][1]["interaction"])
         self.assertIsNone(a["works"][1]["likes"])
         self.assertEqual(b["works"], [])

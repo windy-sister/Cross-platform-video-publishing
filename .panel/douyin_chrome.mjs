@@ -633,17 +633,25 @@ async function recoverCovers(jobPath) {
 }
 
 async function cmdCollect(accountKey,profileDir,chromeExe,label,folder) {
+  log('采集阶段 · 连接浏览器');
   const {cdp,port}=await launchChrome(chromeExe,profileDir,MANAGE_URL);
   let tab;
   try {
+    log('采集阶段 · 核验账号');
     const page=await getPublishPage(port,cdp);
     await assertCreatorReady(page);
     await verifyCreatorName(page,'',label);
+    log('采集阶段 · 作品列表');
     tab=await page.context().newPage();
     const works=await collectDouyin(tab,log,{
       directory:path.resolve(folder,'../..'),platform:'douyin',key:accountKey,label,
       snapshot:path.join(folder,'data.json'),
-      verify:async()=>{await assertCreatorReady(tab);await verifyCreatorName(tab,'',label);}
+      verify:async()=>{
+        log('采集阶段 · 复核账号');
+        await assertCreatorReady(tab);
+        await verifyCreatorName(tab,'',label);
+        log('采集阶段 · 本地存储');
+      }
     });
     fs.mkdirSync(folder,{recursive:true});
     const temp=path.join(folder,'data.tmp');
@@ -678,5 +686,7 @@ try {
   }
 } catch (err) {
   log(String(err.message || err).replace(/\x1b\[[0-9;]*m/g, ''), 'ERROR');
-  process.exit(1);
+  // 采集进程的输出通过管道交给队列，等最后一行写完再退出。
+  if (cmd==='collect') process.stdout.write('',()=>process.exit(1));
+  else process.exit(1);
 }

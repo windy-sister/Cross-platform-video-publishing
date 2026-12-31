@@ -327,24 +327,7 @@ def read_account_videos(wb_dir, wechat, douyin):
                     work["interaction"] = (100 * sum(parts) / work["plays"]
                                            if work["plays"] and None not in parts else None)
                     work["play3sSource"] = "留存曲线" if item.get("play3sSource") == "retention" else "平台指标"
-                    threads = item.get("threads")
-                    work["threads"] = []
-                    if isinstance(threads, list):
-                        texts = {str(c["id"]): c["text"][:160] for c in threads
-                                 if isinstance(c, dict) and c.get("id") and isinstance(c.get("text"), str)}
-                        for comment in threads:
-                            if not isinstance(comment, dict) or not isinstance(comment.get("text"), str):
-                                continue
-                            likes = comment.get("likes")
-                            work["threads"].append({"text": comment["text"][:8000],
-                                "mine": comment.get("mine") is True,
-                                "author": str(comment.get("author") or "")[:100],
-                                "replyText": texts.get(str(comment.get("replyTo") or ""), ""),
-                                "date": str(comment.get("date") or "")[:16],
-                                "likes": likes if type(likes) is int and likes >= 0 else None})
-                    work["commentsComplete"] = item.get("commentsComplete") is True
                     works.append(work)
-                record["commentState"] = "partial" if any(w["comments"] and not w["commentsComplete"] for w in works) else "complete"
                 stamp = saved["updated"] if file is None else file.stat().st_mtime
                 record.update(works=works, updated=datetime.fromtimestamp(stamp, BEIJING).strftime("%Y-%m-%d %H:%M"))
                 break

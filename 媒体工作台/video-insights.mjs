@@ -31,9 +31,3 @@ export function wechatMetrics(it) {
     play3s:percent(it.play3sRate??it.play3SecRate??it.threeSecondPlayRate??it.threeSecPlayRate)??retention3(it.retention),
     fastFlip:percent(it.fastFlipRate??it.fast_flip_rate)};
 }
-
-export function commentRecord(id,author,text,stamp,likes,mine,replyTo='') {
-  if (!id || typeof text!=='string' || !text.trim()) return null;
-  return {id:String(id),author:String(author||'').slice(0,100),text:text.trim().slice(0,8000),
-    date:localTime(stamp),likes:numeric(likes),mine:!!mine,replyTo:String(replyTo||'')};
-}

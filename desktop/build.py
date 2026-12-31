@@ -70,7 +70,7 @@ def stage_sources(stage):
         if allowed:
             copy_file(ROOT / path, stage / path)
     # Include collection modules referenced by local changes before they are tracked.
-    for module in ("video-insights.mjs", "wechat-insights.mjs", "insight-store.mjs"):
+    for module in ("video-insights.mjs", "insight-store.mjs"):
         source = ROOT / MEDIA / module
         if source.is_file():
             copy_file(source, stage / MEDIA / module)
@@ -99,8 +99,6 @@ def stage_node(target):
             "node_modules", ".git", ".env*", "*.log", "*.gguf", "gitRelease.bundle", "*.tmp"))
     node = target / "runtime/node/node.exe"
     imports = "import 'playwright-core'; import 'node-llama-cpp'; import '../.panel/douyin_collect.mjs';"
-    if (target / "wechat-insights.mjs").exists():
-        imports += "import './wechat-insights.mjs';"
     subprocess.run([node, "--input-type=module", "-e", imports],
                    cwd=target, check=True)
     subprocess.run([target / "runtime/ffmpeg/ffprobe.exe", "-version"], stdout=subprocess.DEVNULL, check=True)

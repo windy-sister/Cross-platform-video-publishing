@@ -31,7 +31,7 @@ const iconPaths = {
   grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   play: "M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0M10 9l5 3-5 3z",
   like: "M12 20 4 12a5 5 0 0 1 8-7 5 5 0 0 1 8 7Z",
-  comment: "M4 4h16v13H9l-5 4zM8 9h8m-8 4h5",
+  bookmark: "M6 3h12v18l-6-4-6 4z",
   share: "M13 4l8 7-8 7v-4c-5 0-8 2-10 5 0-7 4-11 10-11z",
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3.5 2",
   chart: "M4 20h16M7 16v-5M12 16V7M17 16v-8",
@@ -761,7 +761,7 @@ function renderWorkbenchBanner() {
   const topRow = node("div", "wb-banner-top");
   const summaryText = run.mode==="incremental" ?
     (running ? "后台更新中 · "+run.account+" · 可关闭工作台网页" : run.status==="completed" ? "数据已更新" :
-      run.status==="cancelled" ? "更新已停止 · 已保留进度" : "部分账号未完成 · 请查看账号概览") : run.action === "collect"
+      run.status==="cancelled" ? "更新已停止 · 已保留进度" : run.status==="partial" ? "作品已更新 · 部分明细待补采" : "部分账号未完成 · 请查看账号概览") : run.action === "collect"
     ? (running ? "正在采集 · "+run.account : run.status === "completed" ? "采集完成 · "+run.account : "采集未完成 · "+run.account+" · 请核对登录状态或作品列表")
     : [entry?.title,run.account,taskMessage(run)].filter(Boolean).join(" · ");
   topRow.append(node("span","",summaryText));
@@ -2885,13 +2885,18 @@ function updateCollection(run) {
     const details=entries.map(([,item])=>item);
     const active=details.filter(i=>i.state==="采集中");
     const done=details.filter(i=>i.state==="已更新").length;
-    const added=details.reduce((n,i)=>n+(i.added||0),0);
     const failed=details.filter(i=>i.state!=="已更新");
+    const describe=item=>{
+      const state=item.missing?item.missing+" 条明细待补采":item.state;
+      const reason=item.reason || (item.exitCode?"采集进程退出，代码 "+item.exitCode:"");
+      const at=item.at || (item.state==="采集失败"?item.progress:"");
+      return [item.label,state,at,reason,item.logUnavailable?"诊断记录未保存":""].filter(Boolean).join(" · ");
+    };
     const message=running?active.map(i=>i.label+" · "+(i.progress||"核对账号中")).join("　"):
       run.status==="cancelled"?"已保留进度，下次更新时继续":
-      failed.length?failed.map(i=>i.label+" · "+i.state).join("　")+"。请检查登录状态或网络，自动更新已暂停":
+      failed.length?failed.map(describe).join("；")+(!workbench?.autoUpdate?"。自动更新已关闭":""):
       "已更新 "+done+" 个账号的作品数据";
-    dashNotice(message+(added?" · 新读取 "+added+" 条收到的评论":""));
+    dashNotice(message);
   }
   if (!running || entries.length) loadDashboard();
 }
@@ -3025,7 +3030,7 @@ function sparkline(rows,key) {
   return [svg,tip];
 }
 function openAnalysis(key) {
-  showMetric(key==="comments"?"comments":rateFields.some(([field])=>field===key)?"rates":"plays",key);
+  showMetric(rateFields.some(([field])=>field===key)?"rates":"plays",key);
   byId("dash-order").closest("section").scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"instant":"smooth"});
 }
 function gauge(key,name,value,sample,total,color) {
@@ -3132,8 +3137,7 @@ function renderAccounts(selectedRows) {
     numbers.append(node("span","dash-note",a.updated?items.length+" 条":"未采集"),node("b","",metric(plays)));
     button.append(head,numbers);
     if (collectionResults.has(key) || a.incomplete) {
-      let result=collectionResults.get(key)||"待续采";
-      if (result==="已更新" && a.commentState==="partial") result="部分评论";
+      const result=collectionResults.get(key)||"待续采";
       if (result!=="已更新") button.querySelector(".dash-note").textContent=result;
       button.dataset.result=result;
     }
@@ -3165,11 +3169,11 @@ function renderDashboard() {
   byId("dash-updated").textContent=updates.length?
     "已采集 "+updates.length+" / "+accounts.length+" 个账号　·　最近更新 "+updates.at(-1):"暂无数据，请选择账号采集";
   updateCollection(workbench?.activeRun);
-  const totals=[["视频数","library","count"],["播放量","play","plays"],["点赞","like","likes"],["评论","comment","comments"],["分享","share","forwards"]];
+  const totals=[["视频数","library","count"],["播放量","play","plays"],["点赞","like","likes"],["收藏 / 推荐","bookmark","favs"],["分享","share","forwards"]];
   byId("dash-kpis").replaceChildren(...totals.map(([name,key,field])=>{
     const total=field==="count"?(updates.length?rows.length:null):sumMetric(rows,field);
     const el=control("","dash-card kpi-card",()=>openAnalysis(field==="count"?"date":field));
-    el.title="近 14 天按发布日期汇总 · "+(field==="comments"?"查看评论明细":"查看作品排行");
+    el.title="近 14 天按发布日期汇总 · 查看作品排行";
     const label=node("span","",name);
     label.prepend(icon(key));
     el.append(label,node("strong","",metric(total)));
@@ -3297,9 +3301,7 @@ function showMetric(view,order) {
   metricView=view;
   dashPage=0;
   for (const button of document.querySelectorAll("[data-metric]")) button.setAttribute("aria-pressed",String(button.dataset.metric===view));
-  byId("dash-order").hidden=view==="comments";
-  byId("comment-filters").hidden=view!=="comments";
-  if (view!=="comments") byId("dash-order").value=order || (view==="plays"?"plays":"completion");
+  byId("dash-order").value=order || (view==="plays"?"plays":"completion");
   if (dashboard.today) renderDashboard();
 }
 for (const button of document.querySelectorAll("[data-metric]")) button.onclick=()=>showMetric(button.dataset.metric);
@@ -3314,30 +3316,6 @@ function paginate(items,list,pages,render) {
   }
   return items.slice(dashPage*10,dashPage*10+10);
 }
-function renderComments(rows,list,pages,info) {
-  const kind=byId("comment-kind").value,query=byId("comment-search").value.trim().toLowerCase();
-  const comments=rows.flatMap(work=>(work.threads||[]).map(c=>({...c,work})));
-  const items=comments.filter(c=>(kind==="all" || (kind==="mine"?c.mine:!c.mine)) &&
-    [c.text,c.author,c.work.title,c.replyText].some(v=>v?.toLowerCase().includes(query))).sort((a,b)=>b.date.localeCompare(a.date));
-  byId("dash-count").textContent=items.length+" 条";
-  const partial=dashSelection().some(a=>a.commentState!=="complete" && a.works.some(w=>w.comments>0));
-  info.textContent="平台评论数 "+metric(sumMetric(rows,"comments"))+" · 已读取 "+comments.length+" 条明细"+(partial?" · 部分评论未取得，平台计数可能含折叠或已删除内容":"");
-  if (!items.length) {
-    list.replaceChildren(node("p","dash-empty",comments.length?"没有匹配的评论":"暂无可展示的评论正文，可点击上方采集按钮更新"));
-    return;
-  }
-  list.replaceChildren(...paginate(items,list,pages,renderDashboard).map(c=>{
-    const el=node("article","comment-row");
-    const heading=node("div");
-    heading.append(node("strong","",c.mine?"我的回复":c.author||"匿名用户"),node("span","dash-note",c.date));
-    if (Number.isFinite(c.likes)) heading.append(node("span","dash-note",metric(c.likes)+" 赞"));
-    el.append(heading);
-    if (c.replyText) el.append(node("blockquote","",c.replyText));
-    el.append(node("p","",c.text),node("small","dash-note",dashLabel(c.work.account)+" · "+c.work.title));
-    return el;
-  }));
-}
-byId("comment-search").oninput=byId("comment-kind").onchange=()=>{dashPage=0;renderDashboard();};
 function renderRanking(rows) {
   const field=byId("dash-order").value;
   rows.sort((a,b)=>(field==="date"?0:(b[field]??-1)-(a[field]??-1)) || b.date.localeCompare(a.date));
@@ -3347,7 +3325,6 @@ function renderRanking(rows) {
   const info=byId("dash-info");
   info.hidden=metricView==="plays";
   info.textContent=rateHint;
-  if (metricView==="comments") return renderComments(rows,list,pages,info);
   if (!rows.length) {list.replaceChildren(node("p","dash-empty","当前范围暂无作品"));return;}
   const columns=metricView==="rates"?rateFields:[["plays","播放"],["likes","点赞"],["comments","评论"],["forwards","分享"],["favs","收藏 / 推荐"]];
   const header=node("div","rank-row rank-head");
