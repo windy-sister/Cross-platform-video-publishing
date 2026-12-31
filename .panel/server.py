@@ -12,7 +12,7 @@ import re
 import secrets
 import shutil
 import subprocess
-from threading import Lock, Thread, Timer
+from threading import Lock, RLock, Thread, Timer
 from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 import webbrowser
@@ -55,7 +55,7 @@ POLICY = (
 
 RUN_LOCK = Lock()
 MODEL_LOCK = Lock()
-LEDGER_LOCK = Lock()
+LEDGER_LOCK = RLock()
 CURRENT_RUN = None
 CURRENT_PROC = None
 WECHAT_LOGIN_PROC = None
@@ -782,6 +782,102 @@ def save_wechat_account(wb_dir, body):
     return {"ok":True, "name":old if remove else name, "removed":remove}
 
 
+def account_groups(root):
+    """Local cross-platform pairs. Renames follow the existing WeChat alias list."""
+    path = root / ".panel" / "account-groups.local.json"
+    if not path.exists():
+        return []
+    groups = json.loads(read_text(path))
+    aliases = wechat_aliases(workbench_dir(root))
+    available = load_wechat_accounts(workbench_dir(root))
+    result = []
+    for item in groups:
+        key = item["douyin"]
+        name = aliases.get(item["wechat"], item["wechat"])
+        result.append({"tier": item["tier"], "douyin": key, "wechat": name,
+                       "available": key in DOUYIN_ACCOUNTS and name in available})
+    return result
+
+
+def save_account_groups(root, body):
+    rows = body.get("groups") if isinstance(body, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError("请选择账号分组")
+    with RUN_LOCK:
+        if CURRENT_RUN and CURRENT_RUN["status"] == "running":
+            raise RuntimeError("发布任务正在运行，请稍后再修改分组")
+        names = load_wechat_accounts(workbench_dir(root))
+        groups = []
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError("无效的分组")
+            key, name, tier = (row.get(k) for k in ("douyin", "wechat", "tier"))
+            if (not isinstance(key, str) or key not in DOUYIN_ACCOUNTS or name not in names
+                    or tier not in ("一级号", "二级号")):
+                raise ValueError("请选择有效的级别、抖音号和视频号")
+            if any(g["douyin"] == key or g["wechat"] == name for g in groups):
+                raise ValueError("同一账号不能重复配对")
+            if any(g["tier"] == tier for g in groups):
+                raise ValueError("每个级别只能配置一对账号")
+            groups.append({"tier": tier, "douyin": key, "wechat": name})
+        folder = root / ".panel"
+        folder.mkdir(exist_ok=True)
+        path = folder / "account-groups.local.json"
+        tmp = path.with_suffix("." + secrets.token_hex(6) + ".tmp")
+        try:
+            tmp.write_text(json.dumps(groups, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return {"ok": True, "groups": account_groups(root)}
+
+
+def tier_assignment(root, fields, scopes):
+    groups = [g for g in account_groups(root) if g["tier"] == fields["accountTier"] and g["available"]]
+    if len(groups) != 1:
+        raise ValueError("该级别未配对或账号不可用，请先设置账号分级")
+    group = groups[0]
+    key, wx = group["douyin"], group["wechat"]
+    label = DOUYIN_ACCOUNTS[key]["label"]
+    if (fields.get("expectedDouyin", key) != key or fields.get("expectedWechat", wx) != wx
+            or fields.get("expectedLabel", label) != label):
+        raise ValueError("分组账号已变化，请刷新后重新选择")
+    for scope in scopes:
+        if not scope:
+            continue
+        # 明确指定平台的旧范围独立保留，不能通过改级别绕过。
+        if re.search(r"视频号|抖音|禁止发布|暂不发布|暂停发布", scope) or (
+                ("一级号" in scope or "二级号" in scope) and scope.strip() != group["tier"]):
+            raise ValueError("文案或发布范围已指定账号或限制，请先核对原分配")
+    return {**{a: "未提交" if a == label else "不发布" for a in ACCOUNTS[:-1]},
+            "微信视频号": wx + " 未提交"}
+
+
+def assign_entry_tier(root, body):
+    with RUN_LOCK, LEDGER_LOCK:
+        if CURRENT_RUN and CURRENT_RUN["status"] == "running":
+            raise RuntimeError("发布任务正在运行，请稍后再分配")
+        state, name, folder = resolve_entry_folder(root, str(body.get("entryId", "")))
+        rows, _ = read_ledger(root)
+        row = rows.get(name, {})
+        if state != "待发布" or not body.get("accountTier"):
+            raise ValueError("仅可给待发布作品分配级别")
+        for field in ACCOUNTS:
+            status = row.get(field, "")
+            if (status not in ("不发布", "未提交", "未登记", "") and not (
+                    field == "微信视频号" and status.endswith(" 未提交")
+                    and status[:-4] in load_wechat_accounts(workbench_dir(root)))):
+                raise ValueError("已有排期或提交记录，不能重新分配")
+            if submission_guard(root, name, field).exists():
+                raise ValueError("已有提交记录待核验，不能重新分配")
+        entry = collect_entry(root, state, name, name, folder.iterdir(), row)
+        if not entry or entry["accounts"] != body.get("accounts"):
+            raise ValueError("作品分配已变化，请刷新后重新选择")
+        updates = tier_assignment(root, body, [entry["scope"], entry["parsedCopy"]["scope"]])
+        update_ledger_row(root, name, updates, state, entry["title"])
+        return {"ok": True, "entryId": entry["id"]}
+
+
 def check_bridge_health():
     try:
         with build_opener(ProxyHandler({})).open("http://127.0.0.1:8796/health", timeout=0.6) as resp:
@@ -1135,6 +1231,11 @@ def create_entry_from_upload(root, fields, files, staging_dir):
         scope_text = fields["scope"].strip()
 
     parsed = parse_copy(copy_text, Path(video_name).stem) if copy_text else None
+    tier_updates = None
+    if fields.get("accountTier"):
+        if any(fields.get(k) for k in ("douyinAccounts", "wechatAccount", "skipWechat")):
+            raise ValueError("按级别分配时请勿同时指定单个平台账号")
+        tier_updates = tier_assignment(root, fields, [scope_text, (parsed or {}).get("scope")])
     raw_title = (fields.get("title") or "").strip() or (parsed["title"] if parsed else "") or Path(video_name).stem
     effective_title = (parsed["title"] if parsed and copy_text else (fields.get("title") or "").strip())
     effective_short = (parsed["shortTitle"] if parsed and copy_text else (fields.get("shortTitle") or "").strip())
@@ -1218,6 +1319,8 @@ def create_entry_from_upload(root, fields, files, staging_dir):
     else:
         updates["微信视频号"] = "未提交"
 
+    if tier_updates:
+        updates = tier_updates
     note = (fields.get("note") or "").strip()
     if note:
         updates["备注"] = note
@@ -1828,6 +1931,7 @@ def get_workbench_status(root):
         "accounts": load_wechat_accounts(wb_dir) if installed else [],
         "wechatAccounts": [{"name":r["name"],"role":r.get("role","")} for r in wechat_records(wb_dir)] if installed else [],
         "removedWechat": removed_wechat_names(wb_dir) if installed else [],
+        "accountGroups": account_groups(root),
         "douyin": {
             "ready": bool(find_chrome_exe() and find_node_exe(root) and (HERE / "douyin_chrome.mjs").is_file()),
             "accounts": load_douyin_accounts(),
@@ -1989,6 +2093,8 @@ class Panel(BaseHTTPRequestHandler):
                                       wb_dir / "logs" / (meta["id"] + ".log"), job)
                 self.reply_json(202, {"id": rec["id"], "status": rec["status"]})
 
+            elif url.path == "/api/workbench/account-groups":
+                self.reply_json(200, save_account_groups(self.server.pool, body))
             elif url.path == "/api/workbench/wechat-account":
                 if self.headers.get_content_type() != "application/json" or not isinstance(body,dict):
                     raise ValueError("请填写视频号账号")
@@ -2228,6 +2334,8 @@ class Panel(BaseHTTPRequestHandler):
                 )
                 self.reply_json(202, {"id": rec["id"], "status": rec["status"]})
 
+            elif url.path == "/api/entry/tier":
+                self.reply_json(200, assign_entry_tier(self.server.pool, body))
             elif url.path == "/api/entry/status":
                 entry_id = str(body.get("entryId") or "").strip()
                 state, name, _ = resolve_entry_folder(self.server.pool, entry_id)

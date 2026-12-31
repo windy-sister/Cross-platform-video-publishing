@@ -42,6 +42,7 @@
 | `comment` | Text | 否 | 评论区问题 / 首评（解析器会与正文隔离，不会混入发布正文） |
 | `copyText` | Text | 否 | 完整 `发布文案.txt` 原文（传入后直接作为文案保存，优先于 `title/body/tags`） |
 | `scope` | Text | 否 | 发布范围文本（例如 `仅发布：微信视频号「示例频道」`） |
+| `accountTier` | Text | 否 | 用户明确指定「一级号」或「二级号」时，传对应级别。先从工作台状态的 `accountGroups` 核对配对和 `available`，可同时传 `expectedDouyin`（抖音 key）、`expectedLabel` 和 `expectedWechat` 防止分组变化。同一份素材将登记到一对账号。不要同时传单独账号、跳过视频号或另指定平台范围 |
 | `wechatAccount` | Text | 否 | 指定微信视频号昵称（写入台账为 `<昵称> 未提交`，发布时自动做防串号校验） |
 | `skipWechat` | Text | 否 | 传 `1` 或 `true` 时，台账微信视频号列记为 `不发布` |
 | `douyinAccounts` | Text | 否 | 允许发布的抖音账号列表，支持 JSON 数组（如 `["demoA"]`）或逗号分隔；**未包含的抖音账号自动记为 `不发布`** |

@@ -13,7 +13,7 @@ const entry=i=>({
   parsedCopy:{body:'正文',warnings:[]},accounts:[...targets.map(x=>x.label),wx].map(name=>({name,status:'未提交'}))
 });
 
-async function setup(t,entries,fail=0,holdFirst=false,auto=false,failure={status:'needs_verify'}) {
+async function setup(t,entries,fail=0,holdFirst=false,auto=false,failure={status:'needs_verify'},accountGroups) {
   const browser=await chromium.launch({channel:'chrome',headless:true,args:['--host-resolver-rules=MAP * ~NOTFOUND']});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:375,height:760}});
@@ -28,7 +28,7 @@ async function setup(t,entries,fail=0,holdFirst=false,auto=false,failure={status
     const url=new URL(req.url()).pathname;
     const json=data=>route.fulfill({json:data});
     if (url==='/api/pool') return json(pool);
-    if (url==='/api/workbench/status') return json({installed:true,accounts:['运营甲','运营乙'],
+    if (url==='/api/workbench/status') return json({installed:true,accounts:['运营甲','运营乙'],accountGroups,
       douyin:{ready:true,accounts:targets},activeRun:hold && run ? {...run,status:'running',ledgerSynced:false} : run});
     if (url==='/api/workbench/publish'||url==='/api/douyin/publish') {
       const data=req.postDataJSON();
@@ -66,6 +66,87 @@ async function preview(page,filter) {
   await page.locator('#batch-dialog[open]').waitFor();
   return page.locator('#batch-plan time').allTextContents();
 }
+
+const pairs=[
+  {tier:'一级号',douyin:'a',wechat:'运营甲',available:true},
+  {tier:'二级号',douyin:'b',wechat:'运营乙',available:true},
+];
+function pairedEntry(i) {
+  const item=entry(i);
+  item.accounts[1-i].status='不发布';
+  item.accounts[2].status=pairs[i].wechat+' 未提交';
+  item.suggestedWechat=pairs[i].wechat;
+  return item;
+}
+test('一级与二级各用一份素材，四个账号独立提交，未分配作品不参与',async t=>{
+  const {page,calls}=await setup(t,[pairedEntry(0),pairedEntry(1),entry(2)],0,false,true,undefined,pairs);
+  assert.match(await page.innerText('#auto-total'),/2 部作品 · 4 个账号/);
+  await page.click('#groups-open');
+  assert.deepEqual(await page.locator('#groups-list select').evaluateAll(nodes=>nodes.map(n=>n.value)),['a','运营甲','b','运营乙']);
+  await page.click('#groups-close');
+  await page.click('#upload-open');
+  await page.selectOption('#up-group','二级号');
+  assert.ok(await page.isHidden('#up-wechat'));
+  assert.ok(await page.isHidden('#up-douyin-list'));
+  await page.selectOption('#up-group','');
+  assert.ok(await page.isVisible('#up-wechat'));
+  await page.click('#upload-close');
+  await page.selectOption('#tier-filter','一级号');
+  assert.equal(await page.locator('#works .work').count(),1);
+  assert.match(await page.innerText('#auto-total'),/一级号排期 · 1 部作品 · 2 个账号/);
+  await page.click('[data-view="schedule"]');
+  assert.deepEqual((await page.locator('.sched-table thead th').allTextContents()).slice(1),['抖音 @A','视频号 · 运营甲']);
+  await page.click('[data-view="grid"]');
+  await page.selectOption('#tier-filter','');
+  await page.click('#auto-start');
+  await page.locator('#batch-result').filter({hasText:'已确认排期 4 / 4'}).waitFor({timeout:9500});
+  assert.deepEqual(calls.map(c=>[c.videoFile,c.accountKey||c.account]),[
+    ['成片0.mp4','a'],['成片0.mp4','运营甲'],['成片1.mp4','b'],['成片1.mp4','运营乙']
+  ]);
+  assert.ok(await page.isDisabled('#auto-start'));
+});
+
+test('手动批量预览按分组展开两端，每个账号只提交一次',async t=>{
+  const {page,calls}=await setup(t,[pairedEntry(0),pairedEntry(1)],0,false,false,undefined,pairs);
+  const times=await preview(page);
+  assert.equal(times.length,4);
+  assert.deepEqual(await page.locator('#batch-plan .batch-file').allTextContents(),
+    ['一级号 · 抖音 @A','一级号 · 视频号 · 运营甲','二级号 · 抖音 B','二级号 · 视频号 · 运营乙']);
+  await page.click('#batch-confirm');
+  await page.locator('#batch-result').filter({hasText:'已确认排期 4 / 4'}).waitFor({timeout:9500});
+  assert.deepEqual(calls.map(c=>c.accountKey||c.account),['a','运营甲','b','运营乙']);
+});
+
+test('管理分配级别只更新台账，不启动发布',async t=>{
+  const item=entry(0);
+  const {page,calls}=await setup(t,[item],0,false,true,undefined,pairs);
+  let assignment;
+  await page.route('**/api/entry/tier',route=>{
+    assignment=route.request().postDataJSON();
+    Object.assign(item,pairedEntry(0));
+    return route.fulfill({json:{ok:true}});
+  });
+  await page.locator('.row-actions button').last().click();
+  await page.selectOption('.entry-tier select','一级号');
+  await page.click('.entry-tier button');
+  await page.locator('#auto-total').filter({hasText:'1 部作品 · 2 个账号'}).waitFor();
+  assert.equal(assignment.expectedDouyin,'a');
+  assert.equal(assignment.expectedWechat,'运营甲');
+  assert.equal(assignment.accountTier,'一级号');
+  assert.deepEqual(calls,[]);
+});
+
+test('按二级号排期只补另一端，完整台账仍占用账号档期',async t=>{
+  const partial=pairedEntry(1),other=entry(3);
+  partial.accounts[1].status='已排期 · '+stamp+' 08:00';
+  other.accounts[2].status='运营乙 已排期 · '+stamp+' 08:00';
+  other.state='已经发布';
+  const {page,calls}=await setup(t,[pairedEntry(0),partial,other],0,false,true,undefined,pairs);
+  await page.selectOption('#tier-filter','二级号');
+  await page.click('#auto-start');
+  await page.locator('#batch-result').filter({hasText:'已确认排期 1 / 1'}).waitFor();
+  assert.deepEqual(calls.map(c=>[c.videoFile,c.account,c.schedule]),[['成片1.mp4','运营乙',stamp+' 14:30']]);
+});
 
 test('一键全平台 · 按分配账号连续执行，回执移动目录后继续另一端',async t=>{
   const entries=[0,1,2,3].map(entry);

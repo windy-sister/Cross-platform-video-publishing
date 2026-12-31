@@ -7,8 +7,8 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1">
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
   <link rel="apple-touch-icon" href="/icon.png?v=1">
-  <link rel="stylesheet" href="/panel.css?v=32">
-  <script src="/panel.js?v=46" defer></script>
+  <link rel="stylesheet" href="/panel.css?v=33">
+  <script src="/panel.js?v=47" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -53,6 +53,7 @@
           <strong id="auto-total"></strong>
           <p id="auto-summary"></p>
         </div>
+        <button id="groups-open" class="text-button" type="button" hidden>账号分级</button>
         <button id="auto-toggle" class="text-button" type="button" aria-controls="auto-details" aria-expanded="false">查看安排</button>
         <button id="auto-start" class="button primary" type="button" disabled>一键全平台排期发布</button>
       </div>
@@ -79,6 +80,7 @@
         <div class="queue-toolbar" id="queue-toolbar">
           <div class="platform-group">
             <div class="platforms" id="platforms" role="group" aria-label="按平台筛选"></div>
+            <select id="tier-filter" aria-label="按账号级别筛选和排期" hidden></select>
             <select id="douyin-filter" aria-label="筛选抖音账号" hidden></select>
           </div>
           <div class="filters">
@@ -110,6 +112,20 @@
       <div id="analytics-board" class="analytics-board" hidden></div>
     </section>
   </main>
+
+  <dialog id="groups-dialog" aria-labelledby="groups-title">
+    <div class="dialog-header">
+      <h2 id="groups-title">账号分级</h2>
+      <button class="close" id="groups-close" type="button" aria-label="关闭账号分级"><span data-icon="close"></span></button>
+    </div>
+    <form id="groups-form">
+      <p>每组共用一条视频、封面和文案。两个平台各自记录发布结果。</p>
+      <div id="groups-list"></div>
+      <p>修改分组只影响以后的分配，已有作品和排期保持不变。</p>
+      <div id="groups-error" role="alert" class="feedback" data-error="true"></div>
+      <button id="groups-save" class="button primary" type="submit">保存分组</button>
+    </form>
+  </dialog>
 
   <dialog id="wx-edit" aria-labelledby="wx-edit-title">
     <div class="dialog-header">
@@ -217,6 +233,7 @@
           <strong>发布账号与备注（选填）</strong>
           <small>未勾选账号将记为「不发布」</small>
         </div>
+        <label class="field" id="up-group-field" hidden>账号级别<select id="up-group"></select></label>
         <div class="upload-accounts" id="up-douyin-list"></div>
         <div class="upload-two-col">
           <label class="field">

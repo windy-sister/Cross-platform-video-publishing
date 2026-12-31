@@ -185,6 +185,57 @@ class LedgerAndGuardTests(ExampleAccountTests):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def make_groups(self):
+        wb = server.workbench_dir(self.tmp)
+        server.save_wechat_account(wb, {"name": "示例频道"})
+        server.save_wechat_account(wb, {"name": "其他号"})
+        groups = [{"tier": "一级号", "douyin": "demoA", "wechat": "示例频道"},
+                  {"tier": "二级号", "douyin": "demoB", "wechat": "其他号"}]
+        server.save_account_groups(self.tmp, {"groups": groups})
+        return groups
+
+    def test_groups_follow_rename_reject_conflicts_and_disable_removed(self):
+        groups = self.make_groups()
+        wb = server.workbench_dir(self.tmp)
+        before = server.account_groups(self.tmp)
+        for key in ("wechat", "douyin", "tier"):
+            with self.assertRaises(ValueError):
+                server.save_account_groups(self.tmp, {"groups": [groups[0], {**groups[1], key: groups[0][key]}]})
+        self.assertEqual(server.account_groups(self.tmp), before)
+        server.save_wechat_account(wb, {"original": "示例频道", "name": "新名字"})
+        self.assertEqual(server.account_groups(self.tmp)[0]["wechat"], "新名字")
+        with self.assertRaisesRegex(ValueError, "已变化"):
+            server.tier_assignment(self.tmp, {"accountTier": "一级号", "expectedWechat": "示例频道"}, [])
+        server.save_wechat_account(wb, {"original": "新名字", "action": "delete"})
+        with self.assertRaisesRegex(ValueError, "不可用"):
+            server.tier_assignment(self.tmp, {"accountTier": "一级号"}, [])
+        self.assertTrue(server.account_groups(self.tmp)[1]["available"])
+
+    def test_tier_assignment_rechecks_ledger_scope_and_receipts(self):
+        self.make_groups()
+        def request():
+            entry = server.get_snapshot(self.tmp)["entries"][0]
+            return {"entryId": entry["id"], "accounts": entry["accounts"], "accountTier": "二级号"}
+        old = request()
+        server.assign_entry_tier(self.tmp, old)
+        self.assertEqual([a["status"] for a in request()["accounts"]], ["不发布", "未提交", "其他号 未提交"])
+        with self.assertRaisesRegex(ValueError, "已变化"):
+            server.assign_entry_tier(self.tmp, old)
+        scope = self.folder / "发布范围.txt"
+        scope.write_text("仅限视频号「其他号」", encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "原分配"):
+            server.assign_entry_tier(self.tmp, {**request(), "accountTier": "一级号"})
+        scope.unlink()
+        guard = server.submission_guard(self.tmp, "测试作品", "抖音 示例乙")
+        guard.parent.mkdir(parents=True)
+        guard.touch()
+        with self.assertRaisesRegex(ValueError, "待核验"):
+            server.assign_entry_tier(self.tmp, request())
+        guard.unlink()
+        server.update_ledger_row(self.tmp, "测试作品", {"抖音 示例乙": "已排期 · 2027-01-01 08:00"})
+        with self.assertRaisesRegex(ValueError, "已有排期"):
+            server.assign_entry_tier(self.tmp, request())
+
     def test_video_account_rename_preserves_scope_ledger_and_roles(self):
         wb = server.workbench_dir(self.tmp)
         cache = wb / "workspace" / "wechat-accounts.json"
@@ -620,6 +671,18 @@ class LedgerAndGuardTests(ExampleAccountTests):
             )
             with urlopen(req, timeout=10) as resp:
                 return resp.status, json.load(resp)
+
+        self.make_groups()
+        for tier, expected in [("一级号", ["未提交", "不发布", "示例频道 未提交"]),
+                               ("二级号", ["不发布", "未提交", "其他号 未提交"])]:
+            code, result = post_upload(
+                {"accountTier": tier, "folder": tier, "title": "测试账号配对上传视频", "body": "同一份文案"},
+                {"video": ("test.mp4", "video/mp4", b"sample")})
+            self.assertEqual(code, 201)
+            self.assertEqual([a["status"] for a in result["entry"]["accounts"]], expected)
+        with self.assertRaises(HTTPError):
+            post_upload({"accountTier": "一级号", "wechatAccount": "其他号", "title": "测试账号配对上传视频", "body": "示例"},
+                        {"video": ("test.mp4", "video/mp4", b"sample")})
 
         # 1. Full upload with video (>256KB to exercise multi-chunk streaming), 3:4 & 4:3 covers, structured fields
         video_bytes = b"\x00\x00\x00\x18ftypmp42" + (b"ABCD1234" * 40000)
