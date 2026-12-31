@@ -776,6 +776,79 @@ class LedgerAndGuardTests(ExampleAccountTests):
         self.assertEqual(b_status, 201)
         self.assertTrue(b_res["ok"])
 
+    def schedule_fixture(self, dy, wx):
+        server.move_entry_state(self.tmp, "待发布/测试作品", "发布中")
+        server.update_ledger_row(self.tmp, "测试作品", {"抖音 @demoA": dy, "微信视频号": wx})
+
+    def test_due_at_beijing_minute_only_after_last_platform_and_idempotent(self):
+        self.schedule_fixture("已排期 · 2026-12-31 21:00（北京时间）",
+                              "示例频道 已排期 · 2027-01-01 08:00（北京时间）")
+        def tick(instant):
+            self.assertEqual(server.auto_settle_schedules(self.tmp, datetime.fromisoformat(instant)), [])
+            return server.read_ledger(self.tmp)[0]["测试作品"]
+        before = tick("2026-12-31T20:59:59+08:00")
+        self.assertIn("已排期", before["抖音 @demoA"])
+        partial = tick("2026-12-31T13:00:00+00:00")
+        self.assertIn("已发布 · 2026-12-31 21:00", partial["抖音 @demoA"])
+        self.assertEqual(partial["微信视频号"], before["微信视频号"])
+        self.assertEqual(partial["素材目录"], "发布中/测试作品")
+        done = tick("2027-01-01T08:00:00+08:00")
+        self.assertIn("示例频道 已发布 · 2027-01-01 08:00", done["微信视频号"])
+        self.assertIn("按排期自动标记", done["微信视频号"])
+        self.assertEqual(done["素材目录"], "已经发布/测试作品")
+        self.assertEqual(done["备注"], before["备注"])
+        self.assertEqual((self.tmp / done["素材目录"] / "video.mp4").read_bytes(), b"fake-mp4")
+        self.assertEqual(tick("2027-01-03T23:59:00+08:00"), done)
+        snap = server.get_snapshot(self.tmp)
+        self.assertEqual(snap["counts"]["已经发布"], 1)
+        self.assertEqual(snap["overdue"], [])
+        self.assertEqual(snap["issues"], [])
+
+    def test_server_catches_up_without_open_page_and_retries_locked_directory(self):
+        self.schedule_fixture("已排期 · 2020-01-01 08:00", "不发布")
+        with server.PanelServer(("127.0.0.1", 0), server.Panel) as httpd:
+            httpd.pool = self.tmp
+            with patch.object(Path, "rename", side_effect=PermissionError("文件占用")):
+                httpd.service_actions()
+            self.assertIn("文件占用", httpd.archive_errors[0])
+            self.assertIn("已排期", server.read_ledger(self.tmp)[0]["测试作品"]["抖音 @demoA"])
+            httpd.next_archive_check = 0
+            httpd.service_actions()
+            self.assertEqual(httpd.archive_errors, [])
+            self.assertTrue((self.tmp / "已经发布" / "测试作品").is_dir())
+
+    def test_schedule_does_not_infer_failure_pending_or_unsubmitted(self):
+        self.schedule_fixture("已排期 · 2020-01-01 08:00", "示例频道 未提交")
+        self.assertEqual(server.auto_settle_schedules(self.tmp), [])
+        for status in ("未提交", "已提交待核验 · 2020-01-01 08:00", "已排期 · 2020-01-01 08:00（待核验）",
+                       "已排期 · 2020-01-01 08:00 失败", "已排期 · 2020-02-31 21:00", "审核中"):
+            wx = "示例频道 " + status
+            server.update_ledger_row(self.tmp, "测试作品", {"微信视频号": wx})
+            self.assertEqual(server.auto_settle_schedules(self.tmp), [])
+            row = server.read_ledger(self.tmp)[0]["测试作品"]
+            self.assertEqual(row["微信视频号"], wx)
+            self.assertEqual(row["素材目录"], "发布中/测试作品")
+            self.assertEqual(server.get_snapshot(self.tmp)["counts"]["发布中"], 1)
+
+    def test_schedule_respects_state_task_guard_and_ledger_write_failure(self):
+        server.update_ledger_row(self.tmp, "测试作品", {"抖音 @demoA":"已排期 · 2020-01-01 08:00", "微信视频号":"不发布"})
+        self.assertEqual(server.auto_settle_schedules(self.tmp), [])
+        self.assertTrue(self.folder.is_dir())
+        entry_id = server.move_entry_state(self.tmp, "待发布/测试作品", "发布中")
+        with patch.object(server, "CURRENT_RUN", {"status": "running", "entryId": entry_id}):
+            self.assertEqual(server.auto_settle_schedules(self.tmp), [])
+        guard = server.submission_guard(self.tmp, "测试作品", "抖音 @demoA")
+        guard.parent.mkdir(parents=True)
+        guard.touch()
+        self.assertEqual(server.auto_settle_schedules(self.tmp), [])
+        guard.unlink()
+        with patch.object(server, "update_ledger_row", side_effect=OSError("台账占用")):
+            self.assertIn("台账占用", server.auto_settle_schedules(self.tmp)[0])
+        self.assertTrue((self.tmp / entry_id).is_dir())
+        self.assertIn("已排期", server.read_ledger(self.tmp)[0]["测试作品"]["抖音 @demoA"])
+        self.assertEqual(server.auto_settle_schedules(self.tmp), [])
+        self.assertTrue((self.tmp / "已经发布" / "测试作品").is_dir())
+
     def test_copy_edit_cover_overwrite_overdue_settle_and_analytics(self):
         # 1. Inline copy editing updates 发布文案.txt, preserves scope, and syncs ledger title
         folder = self.tmp / "待发布" / "测试作品"

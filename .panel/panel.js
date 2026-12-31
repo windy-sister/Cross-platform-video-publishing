@@ -382,7 +382,7 @@ function buildWorkMatrix(entry) {
     let shortState = label;
     if (isOverdue) shortState = "已到点" + (stamp ? " " + stamp.slice(0, 5) : "");
     else if (label === "已排期" && stamp) shortState = stamp;
-    else if (label === "已发布") shortState = "已发";
+    else if (label === "已发布") shortState = acct.status.includes("按排期自动标记") ? "已发（按排期）" : "已发";
     else if (label === "未提交") shortState = "待发";
     const chip = node("span", "acct-chip");
     chip.dataset.plat = isWx ? "wx" : "dy";
@@ -1679,8 +1679,10 @@ async function refresh() {
       renderQueue();
       version=next;
     }
-    issues.hidden = !snapshot.issues?.length;
-    issues.textContent = issues.hidden ? "" : "部分作品信息读取不完整，请检查素材目录。";
+    const messages=[...(snapshot.archiveErrors || [])];
+    if (snapshot.issues?.length) messages.unshift("部分作品信息读取不完整，请检查素材目录。");
+    issues.hidden = !messages.length;
+    issues.textContent = messages.join(" ");
   } catch {
     issues.textContent="暂时无法读取作品，请刷新重试。";
     issues.hidden=false;
@@ -3024,4 +3026,5 @@ byId("close").onclick=()=>byId("details").close();
 byId("details").onclose=()=>{activeDetailEntryId=null;byId("detail-body").replaceChildren();};
 refresh();
 fetchWorkbenchStatus();
+document.addEventListener("visibilitychange",()=>{if (!document.hidden) refresh();});
 setInterval(()=>{refresh();fetchWorkbenchStatus();},30000);

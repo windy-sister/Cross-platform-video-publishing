@@ -13,6 +13,7 @@ import secrets
 import shutil
 import subprocess
 from threading import Lock, RLock, Thread, Timer
+from time import monotonic
 from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 import webbrowser
@@ -397,13 +398,18 @@ def update_ledger_row(root, folder_name, updates=None, new_state=None, title=Non
         os.replace(tmp_path, ledger_path)
 
 
-def move_entry_state(root, entry_id, target_state):
+def move_entry_state(root, entry_id, target_state, *, updates=None):
     """Move an entry directory to target_state and update 发布管理.md atomically."""
+    with LEDGER_LOCK:
+        return _move_entry_state(root, entry_id, target_state, updates)
+
+
+def _move_entry_state(root, entry_id, target_state, updates):
     if target_state not in STATES:
         raise ValueError(f"不支持的目标状态：{target_state}")
     old_state, name, src = resolve_entry_folder(root, entry_id)
     if old_state == target_state:
-        update_ledger_row(root, name, new_state=target_state)
+        update_ledger_row(root, name, updates=updates, new_state=target_state)
         return f"{target_state}/{name}"
     dst_parent = root / target_state
     dst_parent.mkdir(parents=True, exist_ok=True)
@@ -412,8 +418,17 @@ def move_entry_state(root, entry_id, target_state):
         raise ValueError("目标路径非法")
     if dst.exists():
         raise ValueError(f"目标目录「{target_state}/{name}」已存在")
-    shutil.move(str(src), str(dst))
-    update_ledger_row(root, name, new_state=target_state)
+    # 自动归档只做同盘重命名，文件被占用时等下次重试，避免复制半个目录。
+    if updates:
+        src.rename(dst)
+    else:
+        shutil.move(str(src), str(dst))
+    try:
+        update_ledger_row(root, name, updates=updates, new_state=target_state)
+    except Exception:
+        if not src.exists():
+            dst.rename(src)
+        raise
     return f"{target_state}/{name}"
 
 
@@ -424,11 +439,59 @@ def all_targets_published(row):
         status = str(row.get(acct) or "").strip()
         if "不发布" in status:
             continue
-        if any(tok in status for tok in ("已发布", "已发表")) and "待核验" not in status:
+        if re.search(r"已发布|已发表", status) and not re.search(r"待核验|失败|异常|拒绝|取消|审核中|未提交|已排期", status):
             has_published = True
         else:
             return False
     return has_published
+
+
+def due_account_updates(row, now):
+    """仅转换工作台写出的明确排期，保留账号和时间，不推断异常或待核验结果。"""
+    updates = {}
+    for field in ACCOUNTS:
+        status = row.get(field, "")
+        prefix = r"(?:.+? )?" if field == "微信视频号" else ""
+        match = re.fullmatch(prefix + r"(?P<state>已排期)\s*·?\s*(?P<at>" + DATE.pattern + r")(?:（北京时间）)?", status)
+        if not match or re.search(r"待核验|异常|失败|取消|拒绝|不发布|审核中|未提交", status):
+            continue
+        try:
+            at = datetime.fromisoformat(match["at"]).replace(tzinfo=BEIJING)
+        except ValueError:
+            continue
+        if at <= now:
+            updates[field] = status[:match.start("state")] + "已发布" + status[match.end("state"):] + "（按排期自动标记）"
+    return updates
+
+
+def auto_settle_schedules(root, now=None):
+    """按台账时间更新到期任务，不扫描视频或访问发布平台。"""
+    now = now or datetime.now(BEIJING)
+    errors = []
+    with RUN_LOCK, LEDGER_LOCK:
+        rows, _ = read_ledger(root)
+        for name, row in rows.items():
+            entry_id = "发布中/" + name
+            if row["素材目录"].strip(" \x60").replace("\\", "/").rstrip("/") != entry_id:
+                continue
+            if CURRENT_RUN and CURRENT_RUN.get("status") == "running" and CURRENT_RUN.get("entryId") == entry_id:
+                continue
+            updates = due_account_updates(row, now)
+            if not updates:
+                continue
+            try:
+                _, _, folder = resolve_entry_folder(root, entry_id)
+                if folder != root / entry_id:
+                    raise ValueError("素材目录指向其他路径")
+                if any(submission_guard(root, name, field).exists() for field in ACCOUNTS):
+                    continue
+                if all_targets_published({**row, **updates}):
+                    move_entry_state(root, entry_id, "已经发布", updates=updates)
+                else:
+                    update_ledger_row(root, name, updates=updates)
+            except (OSError, ValueError) as exc:
+                errors.append(f"「{name}」到点自动更新失败，将稍后重试：{exc}")
+    return errors
 
 
 def media_url(state, entry, name):
@@ -608,6 +671,11 @@ DEFAULT_SLOTS = ("08:00", "14:30", "21:00")
 
 
 def get_snapshot(root):
+    with LEDGER_LOCK:
+        return _get_snapshot(root)
+
+
+def _get_snapshot(root):
     issues = []
     aliases = wechat_aliases(workbench_dir(root))
     try:
@@ -648,7 +716,10 @@ def get_snapshot(root):
             status = account["status"]
             match = DATE.search(status)
             if "已排期" in status and "待核验" not in status and match:
-                at = datetime.fromisoformat(match.group()).replace(tzinfo=BEIJING)
+                try:
+                    at = datetime.fromisoformat(match.group()).replace(tzinfo=BEIJING)
+                except ValueError:
+                    continue
                 if at >= now:
                     upcoming.append({"id": entry["id"], "title": entry["title"], "account": account["name"], "at": at.isoformat()})
     upcoming.sort(key=lambda event: event["at"])
@@ -1364,6 +1435,11 @@ def check_publish_target(root, meta):
 
 def _sync_ledger_after_run(root, rec, log_text):
     """Auto write-back to 发布管理.md and state folder after verified publish completion."""
+    with LEDGER_LOCK:
+        _sync_ledger_after_run_locked(root, rec, log_text)
+
+
+def _sync_ledger_after_run_locked(root, rec, log_text):
     if rec.get("synced") or rec.get("dryRun"):
         return
     action = rec.get("action")
@@ -1996,7 +2072,9 @@ class Panel(BaseHTTPRequestHandler):
                     mime += "; charset=utf-8"
                 self.reply(200, path.read_bytes(), mime)
             elif url.path == "/api/pool":
-                self.reply_json(200, get_snapshot(self.server.pool))
+                snapshot = get_snapshot(self.server.pool)
+                snapshot["archiveErrors"] = getattr(self.server, "archive_errors", [])
+                self.reply_json(200, snapshot)
             elif url.path == "/api/workbench/status":
                 self.reply_json(200, get_workbench_status(self.server.pool))
             elif url.path == "/api/analytics/summary":
@@ -2338,7 +2416,6 @@ class Panel(BaseHTTPRequestHandler):
                 self.reply_json(200, assign_entry_tier(self.server.pool, body))
             elif url.path == "/api/entry/status":
                 entry_id = str(body.get("entryId") or "").strip()
-                state, name, _ = resolve_entry_folder(self.server.pool, entry_id)
                 updates = {}
                 for col in (*ACCOUNTS, "备注"):
                     if col in body and body[col] is not None:
@@ -2346,7 +2423,9 @@ class Panel(BaseHTTPRequestHandler):
                 if not updates:
                     raise ValueError("未提供需要更新的台账字段")
                 title = str(body.get("title") or "").strip() or None
-                update_ledger_row(self.server.pool, name, updates=updates, new_state=state, title=title)
+                with LEDGER_LOCK:
+                    state, name, _ = resolve_entry_folder(self.server.pool, entry_id)
+                    update_ledger_row(self.server.pool, name, updates=updates, new_state=state, title=title)
                 self.reply_json(200, {"ok": True, "entryId": entry_id})
 
             elif url.path == "/api/entry/copy":
@@ -2368,15 +2447,16 @@ class Panel(BaseHTTPRequestHandler):
             elif url.path == "/api/entry/settle-overdue":
                 if self.headers.get_content_type() != "application/json":
                     raise ValueError("请使用 JSON 请求")
-                result = settle_overdue_entries(
-                    self.server.pool,
-                    body,
-                    snapshot_fn=get_snapshot,
-                    read_ledger_fn=read_ledger,
-                    update_ledger_fn=update_ledger_row,
-                    all_published_fn=all_targets_published,
-                    move_state_fn=move_entry_state,
-                )
+                with LEDGER_LOCK:
+                    result = settle_overdue_entries(
+                        self.server.pool,
+                        body,
+                        snapshot_fn=get_snapshot,
+                        read_ledger_fn=read_ledger,
+                        update_ledger_fn=update_ledger_row,
+                        all_published_fn=all_targets_published,
+                        move_state_fn=move_entry_state,
+                    )
                 self.reply_json(200, result)
 
             elif url.path == "/api/workbench/collect":
@@ -2499,6 +2579,17 @@ class Panel(BaseHTTPRequestHandler):
 class PanelServer(ThreadingHTTPServer):
     # Windows 上复用活动监听端口会导致两个进程争用同一地址。
     allow_reuse_address = False
+    next_archive_check = 0
+
+    def service_actions(self):
+        # 独立于页面刷新。启动时补齐离线期间的排期，随后定期检查、重试。
+        if monotonic() < self.next_archive_check:
+            return
+        self.next_archive_check = monotonic() + 10
+        try:
+            self.archive_errors = auto_settle_schedules(self.pool)
+        except (OSError, ValueError) as exc:
+            self.archive_errors = [f"暂时无法处理到期排期，将稍后重试：{exc}"]
 
 
 def main():
@@ -2529,6 +2620,7 @@ def main():
         return
     server.pool = args.pool.resolve()
     server.allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    server.service_actions()
     if args.open:
         Timer(0.15, webbrowser.open, [address]).start()
     with server:
