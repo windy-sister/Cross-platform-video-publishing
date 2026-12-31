@@ -994,7 +994,9 @@ class LedgerAndGuardTests(ExampleAccountTests):
         wx.mkdir(parents=True)
         dy.mkdir(parents=True)
         data = {"account": {"finder": "频道", "user": "隐私字段"}, "works": [
-            {"id": "a", "desc": "站外作品", "status": "正常", "plays": 7},
+            {"id": "a", "desc": "站外作品", "status": "正常", "plays": 100, "play3s": 60.5,
+             "likes": 4, "comments": 1, "forwards": 2, "favs": 1, "threads": [
+                 {"author": "访客", "text": "测试", "mine": False, "secret": "隐私字段"}]},
             {"id": "b", "status": "正常", "scheduled": True},
             {"id": "c", "status": "正常", "date": "2099-01-01 12:00"},
             {"id": "d", "status": "正常"}], "capturedIds": ["a", "b", "c"]}
@@ -1004,7 +1006,11 @@ class LedgerAndGuardTests(ExampleAccountTests):
         self.assertNotIn("隐私字段", str(result))
         a, b = result["accounts"]
         self.assertEqual([w["published"] for w in a["works"]], [True, False, False])
-        self.assertIsNone(a["works"][0]["likes"])
+        self.assertEqual(a["works"][0]["interaction"], 8)
+        self.assertEqual(a["works"][0]["play3s"], 60.5)
+        self.assertEqual(a["works"][0]["threads"][0]["text"], "测试")
+        self.assertIsNone(a["works"][1]["interaction"])
+        self.assertIsNone(a["works"][1]["likes"])
         self.assertEqual(b["works"], [])
         self.assertFalse(b["updated"])
 

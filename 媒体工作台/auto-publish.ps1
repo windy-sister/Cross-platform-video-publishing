@@ -888,7 +888,9 @@ function Collect-Account([string]$Nick) {
   $collector = Join-Path $ScriptRoot 'collect-data.mjs'
   if (-not (Test-Path -LiteralPath $collector)) { Write-Log "采集脚本不存在：$collector" 'WARN'; return $false }
   Write-Log "采集视频数据：$Nick"
-  $code = Invoke-Node @($collector, "$($script:Port)", $Nick) $Workspace
+  $collectorArgs = @($collector, "$($script:Port)", $Nick)
+  if ($CollectOnly) { $collectorArgs += '--insights' }
+  $code = Invoke-Node $collectorArgs $Workspace
   if ($code -eq 0) { Write-Log "采集完成：$Nick"; return $true }
   Write-Log "采集失败（code=$code），可稍后单独补采" 'WARN'
   return $false

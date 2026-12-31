@@ -2895,7 +2895,7 @@ dashButton.onclick=async()=>{
   for (const a of selected) collectionResults.delete(dashKey(a));
   dashAccount.disabled=true;
   updateCollection(workbench?.activeRun);
-  const failed=[];
+  const failed=[],partial=[];
   let current;
   try {
     for (const [i,a] of selected.entries()) {
@@ -2911,7 +2911,11 @@ dashButton.onclick=async()=>{
         if (!await fetchWorkbenchStatus()) throw Error("未能读取采集进度，已暂停后续账号");
         run=workbench.activeRun;
         if (run?.id!==job.id) throw Error("任务已变更，已停止后续采集");
-        if (run.status==="running") await new Promise(resolve=>setTimeout(resolve,1500));
+        if (run.status==="running") {
+          const progress=(run.logTail||"").match(/(?:读取评论与留存|读取视频号评论) \d+ \/ \d+|已读取 \d+ 条作品/g)?.at(-1);
+          if (progress) dashNotice("正在采集 "+(i+1)+" / "+selected.length+" · "+dashLabel(a)+" · "+progress);
+          await new Promise(resolve=>setTimeout(resolve,1500));
+        }
       } while (run.status==="running");
       lastCollection=run.id;
       collectionResults.set(current,run.status==="completed"?"已更新":run.status==="cancelled"?"已停止":"采集失败");
@@ -2922,8 +2926,14 @@ dashButton.onclick=async()=>{
         if (/安全验证|滑块|身份验证/.test(run.logTail||"")) break;
       }
       if (!await loadDashboard()) throw Error("未能更新看板，请刷新后核对采集结果");
+      const result=dashboard.accounts.find(acct=>dashKey(acct)===current);
+      if (run.status==="completed" && result?.commentState==="partial") {
+        partial.push(dashLabel(a));
+        collectionResults.set(current,"部分评论");
+      }
     }
-    dashNotice(failed.length?"未完成采集，请核对账号或平台提示："+failed.join("；"):"已更新 "+selected.length+" 个账号的作品数据");
+    dashNotice((failed.length?"未完成采集，请核对账号或平台提示："+failed.join("；"):"已更新 "+selected.length+" 个账号的作品数据")+
+      (partial.length?" · 部分评论未取得："+partial.join("、"):""));
   } catch (error) {
     if (current) collectionResults.set(current,"未完成");
     dashNotice(error.message);
@@ -2934,6 +2944,27 @@ dashButton.onclick=async()=>{
     if (dashboard.today) renderDashboard();
   }
 };
+
+const rateFields=[["completion","完播率"],["interaction","互动率"],["play3s","3 秒播放率"],["avgTime","平均播放"],["fastFlip","快划率"]];
+const rateHint="按播放量加权，仅统计平台返回该指标且播放量大于 0 的作品。互动率 = （点赞 + 评论 + 分享 + 收藏或推荐）÷ 播放量。";
+let metricView="plays";
+function formatRate(value,key) {
+  if (!Number.isFinite(value)) return "—";
+  return key==="avgTime"?value.toFixed(1)+" 秒":value.toFixed(2)+"%";
+}
+function renderRates(rows) {
+  const eligible=rows.filter(w=>w.published && w.plays>0);
+  byId("dash-rates").replaceChildren(...rateFields.map(([key,name])=>{
+    const sample=eligible.filter(w=>Number.isFinite(w[key]));
+    const plays=sumMetric(sample,"plays");
+    const value=plays?sample.reduce((sum,w)=>sum+w[key]*w.plays,0)/plays:null;
+    const block=node("div","rate-stat");
+    block.title=rateHint;
+    block.append(node("span","",name),node("strong","",formatRate(value,key)),
+      node("small","",sample.length?"覆盖 "+sample.length+" / "+eligible.length+" 条":"暂无数据"));
+    return block;
+  }));
+}
 
 function renderDashboard() {
   const accounts=dashSelection();
@@ -2946,12 +2977,17 @@ function renderDashboard() {
   const totals=[["视频数","library",updates.length?rows.length:null],["播放量","play",sumMetric(rows,"plays")],
     ["点赞","like",sumMetric(rows,"likes")],["评论","comment",sumMetric(rows,"comments")],["分享","share",sumMetric(rows,"forwards")]];
   byId("dash-kpis").replaceChildren(...totals.map(([name,key,total])=>{
-    const el=node("div","dash-card kpi-card");
+    const el=key==="comment"?control("","dash-card kpi-card",()=>{
+      showMetric("comments");
+      byId("comment-search").scrollIntoView({block:"center"});
+    }):node("div","dash-card kpi-card");
+    if (key==="comment") el.title="查看评论明细";
     const label=node("span","",name);
     label.prepend(icon(key));
     el.append(label,node("strong","",metric(total)));
     return el;
   }));
+  renderRates(rows);
   byId("dash-accounts").replaceChildren(...dashboard.accounts.map(a=>{
     const items=selectedRows(a),key=dashKey(a);
     const button=control("","dash-acct",()=>{
@@ -3033,42 +3069,92 @@ function renderTrend(works) {
   area.append(tip);
 }
 
+function showMetric(view) {
+  metricView=view;
+  dashPage=0;
+  for (const button of document.querySelectorAll("[data-metric]")) button.setAttribute("aria-pressed",String(button.dataset.metric===view));
+  byId("dash-order").hidden=view==="comments";
+  byId("comment-filters").hidden=view!=="comments";
+  if (view!=="comments") byId("dash-order").value=view==="plays"?"plays":"completion";
+  if (dashboard.today) renderDashboard();
+}
+for (const button of document.querySelectorAll("[data-metric]")) button.onclick=()=>showMetric(button.dataset.metric);
+function paginate(items,list,pages,render) {
+  const count=Math.ceil(items.length/10);
+  dashPage=Math.max(0,Math.min(dashPage,count-1));
+  if (count>1) {
+    const change=delta=>{dashPage+=delta;render();list.scrollIntoView({block:"start"});};
+    const prev=control("上一页","button",()=>change(-1)),next=control("下一页","button",()=>change(1));
+    prev.disabled=dashPage===0;next.disabled=dashPage===count-1;
+    pages.append(prev,node("span","dash-note",(dashPage+1)+" / "+count),next);
+  }
+  return items.slice(dashPage*10,dashPage*10+10);
+}
+function renderComments(rows,list,pages,info) {
+  const kind=byId("comment-kind").value,query=byId("comment-search").value.trim().toLowerCase();
+  const comments=rows.flatMap(work=>(work.threads||[]).map(c=>({...c,work})));
+  const items=comments.filter(c=>(kind==="all" || (kind==="mine"?c.mine:!c.mine)) &&
+    [c.text,c.author,c.work.title,c.replyText].some(v=>v?.toLowerCase().includes(query))).sort((a,b)=>b.date.localeCompare(a.date));
+  byId("dash-count").textContent=items.length+" 条";
+  const partial=dashSelection().some(a=>a.commentState!=="complete" && a.works.some(w=>w.comments>0));
+  info.textContent="平台评论数 "+metric(sumMetric(rows,"comments"))+" · 已读取 "+comments.length+" 条明细"+(partial?" · 部分评论未取得，平台计数可能含折叠或已删除内容":"");
+  if (!items.length) {
+    list.replaceChildren(node("p","dash-empty",comments.length?"没有匹配的评论":"暂无可展示的评论正文，可点击上方采集按钮更新"));
+    return;
+  }
+  list.replaceChildren(...paginate(items,list,pages,renderDashboard).map(c=>{
+    const el=node("article","comment-row");
+    const heading=node("div");
+    heading.append(node("strong","",c.mine?"我的回复":c.author||"匿名用户"),node("span","dash-note",c.date));
+    if (Number.isFinite(c.likes)) heading.append(node("span","dash-note",metric(c.likes)+" 赞"));
+    el.append(heading);
+    if (c.replyText) el.append(node("blockquote","",c.replyText));
+    el.append(node("p","",c.text),node("small","dash-note",dashLabel(c.work.account)+" · "+c.work.title));
+    return el;
+  }));
+}
+byId("comment-search").oninput=byId("comment-kind").onchange=()=>{dashPage=0;renderDashboard();};
 function renderRanking(rows) {
   const field=byId("dash-order").value;
   rows.sort((a,b)=>(field==="date"?0:(b[field]??-1)-(a[field]??-1)) || b.date.localeCompare(a.date));
   byId("dash-count").textContent=rows.length+" 条";
   const list=byId("dash-list"),pages=byId("dash-pages");
   pages.replaceChildren();
+  const info=byId("dash-info");
+  info.hidden=metricView==="plays";
+  info.textContent=rateHint;
+  if (metricView==="comments") return renderComments(rows,list,pages,info);
   if (!rows.length) {list.replaceChildren(node("p","dash-empty","当前范围暂无作品"));return;}
-  const columns=[["plays","播放"],["likes","点赞"],["comments","评论"],["forwards","分享"],["favs","收藏 / 推荐"]];
+  const columns=metricView==="rates"?rateFields:[["plays","播放"],["likes","点赞"],["comments","评论"],["forwards","分享"],["favs","收藏 / 推荐"]];
   const header=node("div","rank-row rank-head");
   header.append(node("span","","作品"),...columns.map(([,name])=>node("span","",name)));
   list.replaceChildren(header);
-  const count=Math.ceil(rows.length/10);
-  dashPage=Math.min(dashPage,count-1);
-  for (const [i,w] of rows.slice(dashPage*10,dashPage*10+10).entries()) {
+  for (const [i,w] of paginate(rows,list,pages,renderDashboard).entries()) {
     const row=node("div","rank-row"), info=node("div","rank-info"),copy=node("div");
     const title=node("strong","",w.title);
     title.title=w.title;
+    if (metricView==="rates" && w.account.platform==="douyin") {
+      title.title+="\n2 秒跳出率 "+formatRate(w.bounce2s,"bounce2s")+" · 5 秒完播率 "+formatRate(w.play5s,"play5s");
+    }
     copy.append(title,node("small","",[dashLabel(w.account),w.date,w.published?"":w.status].filter(Boolean).join(" · ")));
     info.append(node("span","rank-index",String(dashPage*10+i+1).padStart(2,"0")),copy);
     row.append(info);
     for (const [key,label] of columns) {
-      const value=node("span","",metric(w[key]));
+      const value=node("span","",metricView==="rates"?formatRate(w[key],key):metric(w[key]));
       value.dataset.label=label;
+      if (key==="play3s" && Number.isFinite(w.play3s)) value.title=w.play3sSource||"平台指标";
       row.append(value);
     }
     list.append(row);
   }
-  if (count>1) {
-    const change=delta=>{dashPage+=delta;renderRanking(rows);list.scrollIntoView({block:"start"});};
-    const prev=control("上一页","button",()=>change(-1)),next=control("下一页","button",()=>change(1));
-    prev.disabled=dashPage===0;next.disabled=dashPage===count-1;
-    pages.append(prev,node("span","dash-note",(dashPage+1)+" / "+count),next);
-  }
 }
 for (const id of ["dash-account","dash-scope","dash-days","dash-order"]) byId(id).onchange=()=>{
   if (!dashboard.today) return;
+  if (id==="dash-order" && metricView==="plays" && rateFields.some(([key])=>key===byId(id).value)) {
+    const value=byId(id).value;
+    showMetric("rates");
+    byId(id).value=value;
+  }
   if (id==="dash-account" && !collecting) dashNotice("");
   dashPage=0;
   renderDashboard();

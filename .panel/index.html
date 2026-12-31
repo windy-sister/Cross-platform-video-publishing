@@ -7,8 +7,8 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1">
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
   <link rel="apple-touch-icon" href="/icon.png?v=1">
-  <link rel="stylesheet" href="/panel.css?v=35">
-  <script src="/panel.js?v=50" defer></script>
+  <link rel="stylesheet" href="/panel.css?v=36">
+  <script src="/panel.js?v=51" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -60,6 +60,7 @@
       </div>
       <p id="dash-message" role="status" hidden></p>
       <div id="dash-kpis"></div>
+      <div id="dash-rates" class="dash-card"></div>
       <div class="dash-panels">
         <section class="dash-card">
           <div class="dash-head"><h3>作品表现</h3>
@@ -75,9 +76,19 @@
       </div>
       <section class="dash-card">
         <div class="dash-head">
-          <h3>视频数据 <small id="dash-count"></small></h3>
-          <select id="dash-order" aria-label="视频数据排序"><option value="plays">播放量最高</option><option value="date">最新发布</option><option value="likes">点赞最多</option><option value="comments">评论最多</option></select>
+          <div class="metric-tabs" role="group" aria-label="作品分析">
+            <button type="button" data-metric="plays" aria-pressed="true">视频数据</button>
+            <button type="button" data-metric="rates" aria-pressed="false">留存与互动</button>
+            <button type="button" data-metric="comments" aria-pressed="false">评论明细</button>
+            <small id="dash-count"></small>
+          </div>
+          <select id="dash-order" aria-label="视频数据排序"><option value="plays">播放量最高</option><option value="date">最新发布</option><option value="likes">点赞最多</option><option value="comments">评论最多</option><option value="completion">完播率最高</option><option value="interaction">互动率最高</option><option value="play3s">3 秒播放率最高</option><option value="avgTime">平均播放最久</option></select>
         </div>
+        <div id="comment-filters" hidden>
+          <input type="search" id="comment-search" placeholder="搜索评论、昵称或作品" aria-label="搜索评论、昵称或作品">
+          <select id="comment-kind" aria-label="评论类型"><option value="all">全部评论</option><option value="received">收到的评论</option><option value="mine">我的回复</option></select>
+        </div>
+        <p id="dash-info" class="dash-note" hidden></p>
         <div id="dash-list"></div>
         <div id="dash-pages"></div>
       </section>

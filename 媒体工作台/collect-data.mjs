@@ -4,6 +4,7 @@
 //       拦截它自己发出的 mmfinderassistant-bin/post/post_list 响应，落 JSON + CSV。
 import fs from 'node:fs';
 import path from 'node:path';
+import {wechatMetrics,numeric} from './video-insights.mjs';
 
 const PORT = Number(process.argv[2]);
 const args = process.argv.slice(3);
@@ -203,7 +204,6 @@ const rf = (obj, ...keys) => {
   return '';
 };
 const int = (v) => { const n = Number(String(v).replace(/,/g, '')); return Number.isFinite(n) ? Math.round(n) : 0; };
-const dec = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const fmtTime = (v) => {
   const n = Number(v); if (!n) return '';
   const d = new Date(n > 1e12 ? n : n * 1000);
@@ -220,21 +220,26 @@ const works = posts.map((it) => ({
   desc: descOf(it).replace(/[\r\n\t]+/g, ' ').trim(),
   date: fmtTime(it.effectiveTime || it.publishTime || it.createTime || it.create_time),
   scheduled: Boolean(it.effectiveTime && it.handleStatus===2),
-  plays: int(rf(it, 'readCount', 'playCount', 'viewCount')),
-  likes: int(rf(it, 'likeCount', 'like_count')),
-  comments: int(rf(it, 'commentCount', 'comment_count')),
-  forwards: int(rf(it, 'forwardCount', 'forward_count')),
-  favs: int(rf(it, 'favCount', 'fav_count')),
-  completion: dec(rf(it, 'fullPlayRate', 'finishRate')) * 100,
-  avgTime: dec(rf(it, 'avgPlayTimeSec', 'avgPlayTime')),
+  plays: numeric(rf(it, 'readCount', 'playCount', 'viewCount')),
+  likes: numeric(rf(it, 'likeCount', 'like_count')),
+  comments: numeric(rf(it, 'commentCount', 'comment_count')),
+  forwards: numeric(rf(it, 'forwardCount', 'forward_count')),
+  favs: numeric(rf(it, 'favCount', 'fav_count')),
+  ...wechatMetrics(it),
   yesterday: int(rf(it, 'yesterdayReadCount', 'yesterday_read_count')),
   followGain: int(rf(it, 'followCount', 'follow_count')),
   followLoss: int(rf(it, 'cancelFollowCount', 'cancel_follow_count')),
-  fastFlip: dec(rf(it, 'fastFlipRate', 'fast_flip_rate')) * 100,
   status: it.status === 1 || it.status === undefined ? '正常' : String(it.status),
   visibility: it.visibleType === 1 || it.visibleType === undefined ? '公开' : String(it.visibleType),
 }));
 
+if (args.includes('--insights')) {
+  const {collectWechatInsights}=await import('./wechat-insights.mjs');
+  try {await collectWechatInsights(evalIn,posts,works,who,T);}
+  catch {T('未读取全部评论，请检查视频号助手评论管理页面');}
+  const after=await pageAuth(chosenPage);
+  if (!after || after.finder!==who.finder || after.finderId!==who.finderId) throw Error('评论采集后账号未确认，未写入数据');
+}
 const safe = (s) => String(s || 'unknown').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60);
 // 用本机本地日期（北京时间）分目录；以前用 UTC，北京时间 0-8 点采集会落进前一天
 const day = (() => { const d = new Date(); const p = (x) => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; })();
@@ -249,7 +254,15 @@ try {
 } catch {}
 const byId = new Map();
 for (const w of existingWorks) { if (w && w.id) byId.set(String(w.id), w); }
-for (const w of works) { if (w && w.id) byId.set(String(w.id), w); }
+for (const w of works) {
+  if (!w?.id) continue;
+  const old=byId.get(String(w.id));
+  if (old?.threads?.length && !w.threads && w.comments>0) {
+    w.threads=old.threads;
+    w.commentsComplete=false;
+  }
+  byId.set(String(w.id),w);
+}
 const merged = [...byId.values()].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 if (existingWorks.length) T(`合并已有 ${existingWorks.length} 条 + 本次 ${works.length} 条 → ${merged.length} 条`);
 
@@ -268,15 +281,15 @@ const rawText = bodies.slice().sort((a, b) => b.size - a.size)[0].text;
 fs.writeFileSync(path.join(dir, 'account.json'), JSON.stringify({ ...who, capturedAt: new Date().toISOString(), outputDir: dir }, null, 2), 'utf8');
 fs.writeFileSync(path.join(dir, 'post_list.raw.json'), rawText, 'utf8');
 const temp=path.join(dir,'data.json.tmp');
-fs.writeFileSync(temp, JSON.stringify({ account: who, stats, works: merged, capturedIds:[...seen] }, null, 2), 'utf8');
+fs.writeFileSync(temp, JSON.stringify({ account: who, stats, works: merged, capturedIds:[...seen], insightsVersion:1 }, null, 2), 'utf8');
 fs.renameSync(temp,path.join(dir,'data.json'));
 
 const header = ['作品描述', '发布时间', '播放(readCount)', '喜欢(likeCount)', '评论(commentCount)', '转发(forwardCount)', '推荐或收藏(favCount)', '完播率(fullPlayRate)', '平均播放时长秒(avgPlayTimeSec)', '昨日播放', '涨粉(followCount)', '取关(cancelFollowCount)', '快划率(fastFlipRate)', '状态', '可见性', '作品ID'];
 const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 const csv = [header.join(',')].concat(merged.map((w) => [
   w.desc, w.date, w.plays, w.likes, w.comments, w.forwards, w.favs,
-  w.completion.toFixed(2) + '%', w.avgTime.toFixed(1), w.yesterday, w.followGain, w.followLoss,
-  w.fastFlip.toFixed(2) + '%', w.status, w.visibility, w.id,
+  w.completion==null?'':w.completion.toFixed(2) + '%', w.avgTime?.toFixed(1), w.yesterday, w.followGain, w.followLoss,
+  w.fastFlip==null?'':w.fastFlip.toFixed(2) + '%', w.status, w.visibility, w.id,
 ].map(esc).join(','))).join('\n');
 fs.writeFileSync(path.join(dir, 'posts.csv'), '\ufeff' + csv, 'utf8');
 

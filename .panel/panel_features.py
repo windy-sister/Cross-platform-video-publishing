@@ -278,10 +278,37 @@ def read_account_videos(wb_dir, wechat, douyin):
                     work = {"title": str(item.get("desc") or item.get("title") or "未命名作品")[:300],
                             "date": date, "status": status,
                             "published": status in ("正常", "已发布", "已发表", "发布成功", "1", "仅自己可见") and (not date or date <= now)}
-                    for metric in ("plays", "likes", "comments", "forwards", "favs", "completion", "avgTime", "followGain"):
+                    for metric in ("plays", "likes", "comments", "forwards", "favs", "completion", "avgTime",
+                                   "followGain", "fastFlip", "play3s", "play5s", "bounce2s"):
                         value = item.get(metric)
-                        work[metric] = value if type(value) in (int, float) and 0 <= value < 1e16 else None
+                        valid = type(value) in (int, float) and 0 <= value < 1e16
+                        if metric in ("completion", "play3s", "fastFlip", "play5s", "bounce2s") and valid:
+                            valid = value <= 100
+                        if platform == "wechat" and not data.get("insightsVersion") and value == 0 and metric in ("completion", "avgTime", "fastFlip"):
+                            valid = False  # 早期采集器把未返回的指标写成了 0
+                        work[metric] = value if valid else None
+                    parts = [work[k] for k in ("likes", "comments", "forwards", "favs")]
+                    work["interaction"] = (100 * sum(parts) / work["plays"]
+                                           if work["plays"] and None not in parts else None)
+                    work["play3sSource"] = "留存曲线" if item.get("play3sSource") == "retention" else "平台指标"
+                    threads = item.get("threads")
+                    work["threads"] = []
+                    if isinstance(threads, list):
+                        texts = {str(c["id"]): c["text"][:160] for c in threads
+                                 if isinstance(c, dict) and c.get("id") and isinstance(c.get("text"), str)}
+                        for comment in threads:
+                            if not isinstance(comment, dict) or not isinstance(comment.get("text"), str):
+                                continue
+                            likes = comment.get("likes")
+                            work["threads"].append({"text": comment["text"][:8000],
+                                "mine": comment.get("mine") is True,
+                                "author": str(comment.get("author") or "")[:100],
+                                "replyText": texts.get(str(comment.get("replyTo") or ""), ""),
+                                "date": str(comment.get("date") or "")[:16],
+                                "likes": likes if type(likes) is int and likes >= 0 else None})
+                    work["commentsComplete"] = item.get("commentsComplete") is True
                     works.append(work)
+                record["commentState"] = "partial" if any(w["comments"] and not w["commentsComplete"] for w in works) else "complete"
                 record.update(works=works, updated=datetime.fromtimestamp(file.stat().st_mtime, BEIJING).strftime("%Y-%m-%d %H:%M"))
                 break
             except (OSError, ValueError, TypeError):

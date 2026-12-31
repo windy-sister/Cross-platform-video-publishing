@@ -177,6 +177,7 @@ test('封面看板 · 悬停只播放一条，移开、筛选和打开管理时�
   assert.equal(await first.locator('video').evaluate(v=>v.muted && v.loop && !v.paused),true);
   assert.deepEqual([...new Set(requested)],['/video0']);
   await actions.getByText('管理').hover();
+  await actions.evaluate(el=>Promise.all(el.getAnimations().map(animation=>animation.finished)));
   assert.equal(await actions.evaluate(el=>getComputedStyle(el).opacity),'1');
   assert.equal(await first.locator('video').count(),1);
   await page.locator('.work').nth(1).hover();

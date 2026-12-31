@@ -904,6 +904,37 @@ html[data-theme=dark] .work .button.primary {background:#71e0d4;box-shadow:none}
 .acct-name {flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left}
 .dash-empty {color:var(--muted);font-size:13px;padding:38px 0;text-align:center}
 #dash-count {padding-left:6px}
+button.kpi-card {text-align:left}
+button.kpi-card:hover {border-color:var(--glow)}
+#dash-rates {display:grid;grid-template-columns:repeat(5,1fr);padding:14px 0}
+.rate-stat {display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;padding:0 22px;font-size:13px;color:var(--muted)}
+.rate-stat+.rate-stat {border-left:1px solid var(--line)}
+.rate-stat strong {grid-area:2/1/3/-1;font-size:20px;font-weight:600;color:var(--text)}
+.rate-stat:nth-child(-n+3) strong {color:var(--accent)}
+.rate-stat small {font-size:11px}
+.metric-tabs,#comment-filters,.comment-row>div {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.metric-tabs button {padding:7px 12px;color:var(--muted);border-radius:9px;font-size:14px}
+.metric-tabs [aria-pressed=true] {font-weight:600;color:var(--accent);background:var(--active-bg)}
+#dash-info {line-height:1.7;margin-top:10px}
+#comment-filters {margin-top:16px}
+#comment-search {background:var(--surface-alt);border-radius:9px;border:1px solid var(--line);padding:8px 12px;flex:1;font-size:13px}
+.comment-row {padding:15px 5px;overflow-wrap:anywhere;font-size:14px;border-top:1px solid var(--line)}
+.comment-row strong {color:var(--accent);font-size:13px}
+.comment-row p {white-space:pre-wrap;margin:8px 0;line-height:1.6}
+.comment-row blockquote {margin:9px 0 0;padding:7px 12px;border-left:2px solid var(--accent);color:var(--muted);font-size:13px;background:var(--surface-alt)}
+@media(max-width:1050px) {
+  .rate-stat {display:flex;align-items:flex-start;flex-direction:column;gap:3px;padding:0 12px}
+}
+@media(max-width:650px) {
+  #dash-rates {grid-template-columns:repeat(6,minmax(0,1fr));row-gap:13px;padding:11px 0}
+  .rate-stat {grid-column:span 2;font-size:12px;padding:0 10px}
+  .rate-stat:nth-child(n+4) {grid-column:span 3}
+  .rate-stat:nth-child(4) {border:0}
+  .rate-stat strong {font-size:16px}
+  .rate-stat small {font-size:10px}
+  .metric-tabs {gap:4px}
+  .metric-tabs button {font-size:12px;padding:6px}
+}
 #dash-list {margin-top:14px;scroll-margin-top:calc(var(--bar-height) + 20px)}
 .rank-row {display:grid;grid-template-columns:minmax(0,4fr) repeat(5,minmax(85px,1fr));align-items:center;
   gap:12px;font-size:14px;text-align:right;min-height:65px;padding:10px 14px;border-bottom:1px solid var(--line)}

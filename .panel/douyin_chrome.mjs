@@ -640,12 +640,12 @@ async function cmdCollect(accountKey,profileDir,chromeExe,label,folder) {
     await assertCreatorReady(page);
     await verifyCreatorName(page,'',label);
     tab=await page.context().newPage();
-    const works=await collectDouyin(tab,log);
+    const works=await collectDouyin(tab,log,true);
     await assertCreatorReady(tab);
     await verifyCreatorName(tab,'',label);
     fs.mkdirSync(folder,{recursive:true});
     const temp=path.join(folder,'data.tmp');
-    fs.writeFileSync(temp,JSON.stringify({account:{key:accountKey,label},works}));
+    fs.writeFileSync(temp,JSON.stringify({account:{key:accountKey,label},works,insightsVersion:1}));
     fs.renameSync(temp,path.join(folder,'data.json'));
     log('采集完成，共 '+works.length+' 条作品');
   } catch (error) {
