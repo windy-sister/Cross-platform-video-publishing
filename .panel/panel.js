@@ -2850,7 +2850,7 @@ byId("sort-select")?.addEventListener("change", renderQueue);
 // 平台作品数据
 const dashAccount=byId("dash-account"),dashScope=byId("dash-scope"),dashButton=byId("dash-collect");
 const collectionResults=new Map();
-let dashboard={accounts:[]},dashVersion=0,dashPage=0,collecting=false,lastCollection="";
+let dashboard={accounts:[]},dashVersion=0,dashIndex=0,collecting=false,lastCollection="";
 const dashKey=a=>a.platform+"/"+a.key;
 const dashLabel=a=>a.platform==="wechat"?"视频号 · "+a.name:a.name;
 const metric=n=>Number.isFinite(n)?n.toLocaleString("zh-CN"):"—";
@@ -2953,6 +2953,7 @@ dashButton.onclick=async()=>{
 
 const rateFields=[["completion","完播率"],["interaction","互动率"],["play3s","3 秒播放率"],["avgTime","平均播放"],["fastFlip","快划率"]];
 const rateHint="按播放量加权，仅统计平台返回该指标且播放量大于 0 的作品。互动率 = （点赞 + 评论 + 分享 + 收藏或推荐）÷ 播放量。";
+byId("dash-info").querySelector("p").textContent=rateHint;
 let metricView="plays";
 function formatRate(value,key) {
   if (!Number.isFinite(value)) return "—";
@@ -3173,7 +3174,7 @@ function renderDashboard() {
   byId("dash-kpis").replaceChildren(...totals.map(([name,key,field])=>{
     const total=field==="count"?(updates.length?rows.length:null):sumMetric(rows,field);
     const el=control("","dash-card kpi-card",()=>openAnalysis(field==="count"?"date":field));
-    el.title="近 14 天按发布日期汇总 · 查看作品排行";
+    el.title="近 14 天按发布日期汇总 · 查看作品对比";
     const label=node("span","",name);
     label.prepend(icon(key));
     el.append(label,node("strong","",metric(total)));
@@ -3183,7 +3184,7 @@ function renderDashboard() {
   renderRates(rows);
   renderAccounts(selectedRows);
   renderTrend(rows.filter(w=>w.published));
-  renderRanking(rows);
+  renderComparison(rows);
   const board=byId("analytics-board");
   if (!board.dataset.drawn && rows.length) {
     board.dataset.drawn="1";
@@ -3299,60 +3300,128 @@ function renderTrend(works) {
 
 function showMetric(view,order) {
   metricView=view;
-  dashPage=0;
+  dashIndex=0;
   for (const button of document.querySelectorAll("[data-metric]")) button.setAttribute("aria-pressed",String(button.dataset.metric===view));
   byId("dash-order").value=order || (view==="plays"?"plays":"completion");
   if (dashboard.today) renderDashboard();
 }
 for (const button of document.querySelectorAll("[data-metric]")) button.onclick=()=>showMetric(button.dataset.metric);
-function paginate(items,list,pages,render) {
-  const count=Math.ceil(items.length/10);
-  dashPage=Math.max(0,Math.min(dashPage,count-1));
-  if (count>1) {
-    const change=delta=>{dashPage+=delta;render();list.scrollIntoView({block:"start"});};
-    const prev=control("上一页","button",()=>change(-1)),next=control("下一页","button",()=>change(1));
-    prev.disabled=dashPage===0;next.disabled=dashPage===count-1;
-    pages.append(prev,node("span","dash-note",(dashPage+1)+" / "+count),next);
+const volumeFields=[["plays","播放量"],["likes","点赞"],["comments","评论"],["forwards","分享"],["favs","收藏 / 推荐"]];
+const plotWidths=[480,690,910].map(width=>matchMedia("(max-width:"+width+"px)"));
+for (const breakpoint of plotWidths) breakpoint.addEventListener("change",()=>{
+  if (dashboard.today) renderDashboard();
+});
+function chartValue(value,key) {
+  if (!Number.isFinite(value)) return "—";
+  if (key==="avgTime") return value.toFixed(1)+"秒";
+  if (metricView==="rates") return Number(value.toFixed(2))+"%";
+  if (value>=10000) {
+    const unit=value>=1e8?1e8:1e4;
+    return Number((value/unit).toFixed(1))+(unit===1e8?"亿":"万");
   }
-  return items.slice(dashPage*10,dashPage*10+10);
+  return metric(value);
 }
-function renderRanking(rows) {
-  const field=byId("dash-order").value;
-  rows.sort((a,b)=>(field==="date"?0:(b[field]??-1)-(a[field]??-1)) || b.date.localeCompare(a.date));
+function workTitle(text) {
+  const title=node("strong");
+  const body=text.replace(/\s+#[^\n]*$/u,"").trim() || text;
+  const chars=Array.from(body);
+  const short=chars.length>32?chars.slice(0,31).join("")+"…":body;
+  const label=node("span","",short);
+  title.append(label);
+  if (short!==text) {
+    const expand=control("全文","work-expand",()=>{
+      const open=expand.getAttribute("aria-expanded")!=="true";
+      expand.setAttribute("aria-expanded",String(open));
+      label.textContent=open?text:short;
+      expand.textContent=open?"收起":"全文";
+    });
+    expand.setAttribute("aria-expanded","false");
+    title.append(expand);
+  }
+  return title;
+}
+function renderComparison(rows) {
+  const order=byId("dash-order").value,field=order==="date"?"plays":order;
+  const fields=metricView==="rates"?rateFields:volumeFields;
+  const name=fields.find(([key])=>key===field)[1];
+  const exact=(w,key)=>metricView==="rates"?formatRate(w[key],key):metric(w[key]);
+  rows.sort((a,b)=>(order==="date"?0:(b[field]??-1)-(a[field]??-1)) || b.date.localeCompare(a.date));
   byId("dash-count").textContent=rows.length+" 条";
   const list=byId("dash-list"),pages=byId("dash-pages");
   pages.replaceChildren();
-  const info=byId("dash-info");
-  info.hidden=metricView==="plays";
-  info.textContent=rateHint;
+  byId("dash-info").hidden=metricView!=="rates" || !rows.length;
   if (!rows.length) {list.replaceChildren(node("p","dash-empty","当前范围暂无作品"));return;}
-  const columns=metricView==="rates"?rateFields:[["plays","播放"],["likes","点赞"],["comments","评论"],["forwards","分享"],["favs","收藏 / 推荐"]];
-  const header=node("div","rank-row rank-head");
-  header.append(node("span","","作品"),...columns.map(([,name])=>node("span","",name)));
-  list.replaceChildren(header);
-  const maxima=columns.map(([key])=>rows.reduce((m,w)=>Math.max(m,w[key]||0),1));
-  for (const [i,w] of paginate(rows,list,pages,renderDashboard).entries()) {
-    const row=node("div","rank-row"), info=node("div","rank-info"),copy=node("div");
-    const title=node("strong","",w.title);
-    title.title=w.title;
+
+  const size=[4,6,8,10][plotWidths.filter(q=>!q.matches).length];
+  dashIndex=Math.min(dashIndex,rows.length-1);
+  const start=Math.floor(dashIndex/size)*size,group=rows.slice(start,start+size);
+  const max=Math.max(0,...group.map(w=>w[field]??0));
+  const caption=node("div","plot-caption");
+  const hasData=group.some(w=>Number.isFinite(w[field]));
+  caption.append(node("strong","",name+"对比"),node("span","dash-note",hasData?"点选柱子查看详情":"本组暂无该指标"));
+  const chart=node("div","work-plot"),detail=node("div","work-detail");
+  chart.classList.toggle("no-values",!hasData);
+  chart.setAttribute("role","group");
+  chart.setAttribute("aria-label",name+"对比，第 "+(start+1)+" 至 "+(start+group.length)+" 条");
+  detail.setAttribute("aria-live","polite");
+  detail.setAttribute("aria-atomic","true");
+  const inspect=i=>{
+    dashIndex=start+i;
+    const w=group[i],rank=String(dashIndex+1).padStart(2,"0");
+    for (const [j,button] of Array.from(chart.children).entries()) button.setAttribute("aria-pressed",String(i===j));
+    const copy=node("div","work-copy"),numbers=node("div","work-numbers");
+    const meta=[dashLabel(w.account),w.date,w.published?"":w.status].filter(Boolean).join(" · ");
+    const title=workTitle(w.title);
+    copy.append(node("span","work-position",rank),title,node("small","",meta));
+    for (const [key,label] of fields) {
+      const cell=node("div",key===field?"primary":"");
+      cell.append(node("span","",label),node("b","",exact(w,key)));
+      if (key==="play3s" && Number.isFinite(w.play3s)) cell.title=w.play3sSource||"平台指标";
+      numbers.append(cell);
+    }
+    detail.replaceChildren(copy,numbers);
     if (metricView==="rates" && w.account.platform==="douyin") {
-      title.title+="\n2 秒跳出率 "+formatRate(w.bounce2s,"bounce2s")+" · 5 秒完播率 "+formatRate(w.play5s,"play5s");
+      detail.append(node("small","dash-note","2 秒跳出率 "+exact(w,"bounce2s")+"　·　5 秒完播率 "+exact(w,"play5s")));
     }
-    copy.append(title,node("small","",[dashLabel(w.account),w.date,w.published?"":w.status].filter(Boolean).join(" · ")));
-    info.append(node("span","rank-index",String(dashPage*10+i+1).padStart(2,"0")),copy);
-    row.append(info);
-    for (const [index,[key,label]] of columns.entries()) {
-      const value=node("span","",metricView==="rates"?formatRate(w[key],key):metric(w[key]));
-      value.dataset.label=label;
-      if (Number.isFinite(w[key])) {
-        value.className="rank-measure";
-        value.style.setProperty("--length",100*w[key]/maxima[index]+"%");
-      }
-      if (key==="play3s" && Number.isFinite(w.play3s)) value.title=w.play3sSource||"平台指标";
-      row.append(value);
-    }
-    list.append(row);
-  }
+  };
+  group.forEach((w,i)=>{
+    const button=control("","work-column",()=>inspect(i)),bar=node("span","work-bar");
+    const label=dashLabel(w.account)+" · "+w.title+" · "+name+" "+exact(w,field);
+    button.setAttribute("aria-label","第 "+(start+i+1)+" 条，"+label);
+    button.title=label;
+    const value=w[field];
+    if (value>0) bar.style.setProperty("--height","max(2px,"+100*value/max+"%)");
+    bar.append(node("b","",chartValue(value,field)));
+    const axis=node("span","work-axis");
+    axis.append(bar);
+    button.append(axis,node("span","work-label",w.title));
+    button.onkeydown=event=>{
+      const step=event.key==="ArrowRight"?1:event.key==="ArrowLeft"?-1:0;
+      if (!step || !chart.children[i+step]) return;
+      event.preventDefault();
+      chart.children[i+step].focus();
+      inspect(i+step);
+    };
+    chart.append(button);
+  });
+  list.replaceChildren(caption,chart,detail);
+  inspect(dashIndex-start);
+  if (rows.length<=size) return;
+  const change=index=>{
+    dashIndex=index;
+    renderComparison(rows);
+    byId("dash-list").querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+    list.scrollIntoView({block:"nearest"});
+  };
+  const prev=control("上一组","button",()=>change(start-size)),next=control("下一组","button",()=>change(start+size));
+  prev.disabled=start===0;
+  next.disabled=start+size>=rows.length;
+  const jump=node("select");
+  jump.setAttribute("aria-label","切换作品范围");
+  for (let n=0;n<rows.length;n+=size) jump.add(new Option((n+1)+" – "+Math.min(n+size,rows.length),String(n)));
+  jump.value=String(start);
+  jump.onchange=()=>change(Number(jump.value));
+  pages.append(prev,jump,next);
 }
 for (const id of ["dash-account","dash-scope","dash-trend","dash-days","dash-order"]) byId(id).onchange=()=>{
   if (!dashboard.today) return;
@@ -3362,7 +3431,7 @@ for (const id of ["dash-account","dash-scope","dash-trend","dash-days","dash-ord
     return;
   }
   if (id==="dash-account" && !collecting) dashNotice("");
-  dashPage=0;
+  dashIndex=0;
   renderDashboard();
 };
 

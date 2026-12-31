@@ -30,7 +30,8 @@ test('进入只读看板，按账号或全部采集，排除定时作品，失�
     {platform:'wechat',key:'甲',name:'甲',updated:'2026-12-10 09:10',history:[{date:'2026-12-10',plays:55}],works:[
       {title:'平台作品',published:true,plays:110,date:'2026-12-10',comments:2,interaction:8.17,completion:32.1,
         play3s:61.2},
-      {title:'定时作品',published:false,plays:0,date:'2026-12-12',status:'已定时'}]},
+      {title:'定时作品',published:false,plays:0,date:'2026-12-12',status:'已定时'},
+      ...Array.from({length:10},(_,i)=>({title:'计划 '+i+' #测试话题',published:false,date:'2026-12-11',status:'已定时'}))]},
     {platform:'douyin',key:'demo',name:'抖音 示例',updated:'',works:[],history:[{date:'2026-12-10',plays:23}]}
   ];
   const panel=path.resolve(import.meta.dirname,'../../.panel');
@@ -56,7 +57,7 @@ test('进入只读看板，按账号或全部采集，排除定时作品，失�
     return route.fulfill({status:404});
   });
   await page.goto('http://127.0.0.1:38180/');
-  await page.locator('#dash-list').getByText('平台作品').waitFor();
+  await page.locator('#dash-list .work-copy').getByText('平台作品').waitFor();
   assert.equal(await page.isVisible('#queue'),false);
   assert.deepEqual(calls,[]);
   assert.doesNotMatch(await page.innerText('#dash-list'),/定时作品/);
@@ -88,13 +89,35 @@ test('进入只读看板，按账号或全部采集，排除定时作品，失�
   assert.equal(await page.inputValue('#dash-order'),'comments');
   await page.selectOption('#dash-scope','all');
   assert.match(await page.innerText('#dash-list'),/定时作品/);
+  await page.setViewportSize({width:375,height:820});
+  await page.waitForFunction(()=>document.querySelectorAll('.work-column').length===4);
+  assert.equal(await page.locator('.rank-row').count(),0);
+  await page.click('[data-metric=plays]');
+  const bars=page.locator('.work-column');
+  await bars.nth(1).click();
+  assert.equal(await page.innerText('.work-numbers .primary b'),'0');
+  await bars.nth(1).press('ArrowRight');
+  assert.equal(await bars.nth(2).getAttribute('aria-pressed'),'true');
+  assert.equal(await page.innerText('.work-numbers .primary b'),'—');
+  assert.doesNotMatch(await page.innerText('.work-copy'),/#测试话题/);
+  await page.click('.work-expand');
+  assert.match(await page.innerText('.work-copy'),/#测试话题/);
+  await page.click('#dash-pages button:last-child');
+  assert.equal(await page.innerText('.work-position'),'05');
+  await page.selectOption('#dash-pages select','8');
+  assert.equal(await page.innerText('.work-position'),'09');
+  assert.equal(await page.isDisabled('#dash-pages button:last-child'),true);
+  await page.click('#dash-pages button:first-child');
+  assert.equal(await page.innerText('.work-position'),'05');
   for (const width of [320,375,768,820,1280]) {
     await page.setViewportSize({width,height:820});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
+  await page.waitForFunction(()=>document.querySelectorAll('.work-column').length===10);
+  assert.equal(await page.innerText('.work-position'),'05');
   await page.selectOption('#dash-account','douyin/demo');
   await page.click('#dash-collect');
-  await page.locator('#dash-list').getByText('新数据').waitFor();
+  await page.locator('#dash-list .work-copy').getByText('新数据').waitFor();
   assert.deepEqual(calls,[['/api/analytics/update',{account:'douyin/demo'}]]);
   await page.selectOption('#dash-account','');
   await page.click('#dash-collect');
