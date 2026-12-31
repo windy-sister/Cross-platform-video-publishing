@@ -11,6 +11,8 @@
 /.panel/.*-profiles/
 
 # 账号、浏览器、任务、运行依赖
+/.build/
+/dist/
 **/.browser/
 **/.tmp/
 **/logs/
