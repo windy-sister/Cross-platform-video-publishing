@@ -1,0 +1,4 @@
+interface:
+  display_name: "机械整活局"
+  short_description: "用简约精细的三维动画讲清日常物件和汽车部件的机械原理，零基础也能听懂"
+  default_prompt: "请用 $mech-play 做一期机械整活局，选一件大家经常用的物品，从一个熟悉的操作切入，用大白话讲清里面的机械动作，先交完整口播给我审阅。"

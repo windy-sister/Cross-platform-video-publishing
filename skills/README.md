@@ -10,6 +10,7 @@
 | [auto-biz-infographic](auto-biz-infographic/SKILL.md) | 汽车商业复盘与 Remotion 信息图 |
 | [auto-design-compare](auto-design-compare/SKILL.md) | 汽车工业设计拆解与多车对比 |
 | [mechanim](mechanim/SKILL.md) | 058 机械联动动画（MechAnim） |
+| [mech-play](mech-play/SKILL.md) | 机械整活局（日常物件与汽车部件的趣味机械科普） |
 | [auto-shatter](auto-shatter/SKILL.md) | 059 爆裂拆车秀（AutoBlast）与三维拆解 |
 | [auto-owner-narrative](auto-owner-narrative/SKILL.md) | 第一人称车主叙事与双画面剪辑 |
 | [video-style-15-owner-ugc](video-style-15-owner-ugc/SKILL.md) | 车主视角实拍与用车短片 |
