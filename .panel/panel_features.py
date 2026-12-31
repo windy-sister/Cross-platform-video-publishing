@@ -226,6 +226,69 @@ def _format_generated_at(raw_ts: str) -> str:
         return s
 
 
+def read_account_videos(wb_dir, wechat, douyin):
+    """每个已配置账号只读最近一次采集，不混入公开样本、历史快照或本地台账。"""
+    root = wb_dir / "workspace" / ".data"
+    now = datetime.now(BEIJING).strftime("%Y-%m-%d %H:%M")
+    accounts = []
+    for name in wechat:
+        slug = re.sub(r'[\\/:*?"<>|\s]+', '_', name)[:60]
+        if slug not in (".", "..", ""):
+            accounts.append(("wechat", name, name, (root / "sph" / slug).glob("????-??-??/data.json")))
+    for key, config in douyin.items():
+        accounts.append(("douyin", key, config["label"], [root / "douyin" / key / "data.json"]))
+    result = []
+    for platform, key, label, files in accounts:
+        record = {"platform": platform, "key": key, "name": label, "works": [], "updated": ""}
+        result.append(record)
+        for file in sorted(files, reverse=True):
+            if not file.is_file() or not file.resolve().is_relative_to(root.resolve()):
+                continue
+            try:
+                data = json.loads(file.read_text(encoding="utf-8-sig"))
+                if not isinstance(data, dict) or not isinstance(data.get("works"), list):
+                    continue
+                owner = data.get("account")
+                if not isinstance(owner, dict) or owner.get("finder" if platform == "wechat" else "label") != label:
+                    continue
+                captured = set(data["capturedIds"]) if isinstance(data.get("capturedIds"), list) else None
+                # 旧版快照把定时作品的上传时间当成了发布时间。
+                scheduled = {}
+                if captured is None and platform == "wechat":
+                    raw = file.with_name("post_list.raw.json")
+                    if raw.is_file() and not raw.is_symlink():
+                        try:
+                            posts = json.loads(raw.read_text(encoding="utf-8")).get("data", {}).get("list", [])
+                            for post in posts:
+                                if post.get("handleStatus") == 2 and post.get("effectiveTime"):
+                                    scheduled[str(post.get("exportId") or post.get("objectId"))] = datetime.fromtimestamp(
+                                        int(post["effectiveTime"]), BEIJING).strftime("%Y-%m-%d %H:%M")
+                        except (AttributeError, TypeError, ValueError, OverflowError, OSError):
+                            pass
+                works, seen = [], set()
+                for item in data["works"]:
+                    if not isinstance(item, dict):
+                        continue
+                    wid = str(item.get("id") or "")
+                    if (wid and wid in seen) or (captured is not None and wid not in captured):
+                        continue
+                    seen.add(wid)
+                    date = scheduled.get(wid) or str(item.get("date") or "")[:16]
+                    status = "已定时" if item.get("scheduled") or wid in scheduled else str(item.get("status") or "未知")
+                    work = {"title": str(item.get("desc") or item.get("title") or "未命名作品")[:300],
+                            "date": date, "status": status,
+                            "published": status in ("正常", "已发布", "已发表", "发布成功", "1", "仅自己可见") and (not date or date <= now)}
+                    for metric in ("plays", "likes", "comments", "forwards", "favs", "completion", "avgTime", "followGain"):
+                        value = item.get(metric)
+                        work[metric] = value if type(value) in (int, float) and 0 <= value < 1e16 else None
+                    works.append(work)
+                record.update(works=works, updated=datetime.fromtimestamp(file.stat().st_mtime, BEIJING).strftime("%Y-%m-%d %H:%M"))
+                break
+            except (OSError, ValueError, TypeError):
+                continue
+    return {"accounts": result, "today": now[:10]}
+
+
 def read_analytics_summary(wb_dir: Path):
     """Read summary KPIs from 媒体工作台/workspace/可视化看板/data.js if present."""
     board_dir = wb_dir / "workspace" / "可视化看板"

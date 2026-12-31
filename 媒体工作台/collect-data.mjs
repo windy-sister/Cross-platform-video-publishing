@@ -158,55 +158,42 @@ const best = bodies.map((b) => ({ ...b, posts: digPosts(b.json) })).sort((a, b) 
 const pickId = (it) => String(it.exportId || it.objectId || it.object_id || it.id || '');
 const seen = new Set();
 const posts = [];
-for (const b of bodies) {
-  for (const it of digPosts(b.json)) {
-    const id = pickId(it);
-    const key = id || JSON.stringify(it).slice(0, 120);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    posts.push(it);
+function appendPage(items) {
+  for (const it of items) {
+    const id=pickId(it);
+    if (!id) throw Error('作品缺少 ID，保留上次采集');
+    if (!seen.has(id)) {seen.add(id); posts.push(it);}
   }
 }
-if (!posts.length) { console.error('NO_DATA: 响应里没有作品数组'); process.exit(11); }
-T('作品数（去重后）: ' + posts.length);
-
-// 视频管理默认只加载第一页（20 条）；用页面内 fetch 翻页补齐全量
-if (who.finderId) {
-  const replayExpr = `(async () => {
-    const finderId = ${JSON.stringify(who.finderId)};
-    const out = [];
-    let total = null;
-    for (let p = 1; p <= 50; p++) {
-      const body = { pageSize: 20, currentPage: p, userpageType: 11, stickyOrder: true, timestamp: String(Date.now()), _log_finder_uin: '', _log_finder_id: finderId, rawKeyBuff: '', pluginSessionId: null, scene: 7, reqScene: 7 };
-      const resp = await fetch('/micro/content/cgi-bin/mmfinderassistant-bin/post/post_list', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const j = await resp.json();
-      const d = j.data || {};
-      const arr = d.list || d.post_list || d.object_list || d.objectList || d.feeds || d.posts || [];
-      if (d.totalCount) total = d.totalCount;
-      if (!arr.length) break;
-      out.push(...arr);
-      if (arr.length < 20) break;
-      if (total && out.length >= total) break;
-    }
-    return JSON.stringify({ posts: out, total });
-  })()`;
-  const rr = await evalIn(null, replayExpr).catch(() => null);
-  if (rr && rr.value) {
-    try {
-      const parsed = JSON.parse(rr.value);
-      let added = 0;
-      for (const it of (parsed.posts || [])) {
-        const id = pickId(it);
-        const key = id || JSON.stringify(it).slice(0, 120);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        posts.push(it);
-        added++;
-      }
-      T(`接口翻页：total=${parsed.total}，补齐 ${added} 条，合计 ${posts.length} 条`);
-    } catch (e) { T('翻页解析失败: ' + e.message); }
-  }
+appendPage(best.posts);
+let pageData=best.json.data;
+let total=Number(pageData?.totalCount??NaN);
+if (!posts.length && !(Array.isArray(pageData?.list) && total===0)) throw Error('没有识别到作品列表');
+for (let p=2; ;p++) {
+  if (Number.isFinite(total) && seen.size>=total) break;
+  if (!Number.isFinite(total) && (pageData.continueFlag===false || (!pageData.continueFlag && digPosts({data:pageData}).length<20))) break;
+  if (!who.finderId) throw Error('未识别账号，无法读取完整作品列表');
+  const body={pageSize:20,currentPage:p,userpageType:11,stickyOrder:true,timestamp:String(Date.now()),
+    _log_finder_uin:'',_log_finder_id:who.finderId,rawKeyBuff:'',pluginSessionId:null,scene:7,reqScene:7};
+  const rr=await evalIn(null,`(async()=>{
+    const resp=await fetch('/micro/content/cgi-bin/mmfinderassistant-bin/post/post_list',{
+      method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(${JSON.stringify(body)})});
+    if (!resp.ok) throw Error('读取失败');
+    return await resp.text();
+  })()`);
+  const json=JSON.parse(rr?.value||'null');
+  pageData=json?.data;
+  if (!pageData || Number(json.errCode||0)!==0) throw Error('视频号分页失败，保留上次采集');
+  const items=digPosts(json), before=seen.size;
+  if (pageData.totalCount!=null) total=Number(pageData.totalCount);
+  if (!items.length && !Number.isFinite(total) && Array.isArray(pageData.list) && !pageData.continueFlag) break;
+  appendPage(items);
+  if (seen.size===before) throw Error('视频号分页未返回新作品，保留上次采集');
+  T('已读取 '+seen.size+' 条作品');
 }
+const verified=await pageAuth(chosenPage);
+if (!verified || verified.finder!==who.finder || verified.finderId!==who.finderId) throw Error('采集中账号发生变化，未写入数据');
+T('作品数（去重后）: '+posts.length);
 
 const rf = (obj, ...keys) => {
   for (const k of keys) {
@@ -231,7 +218,8 @@ const descOf = (it) => {
 const works = posts.map((it) => ({
   id: String(rf(it, 'exportId', 'objectId', 'object_id', 'id') || ''),
   desc: descOf(it).replace(/[\r\n\t]+/g, ' ').trim(),
-  date: fmtTime(rf(it, 'createTime', 'create_time', 'publishTime')),
+  date: fmtTime(it.effectiveTime || it.publishTime || it.createTime || it.create_time),
+  scheduled: Boolean(it.effectiveTime && it.handleStatus===2),
   plays: int(rf(it, 'readCount', 'playCount', 'viewCount')),
   likes: int(rf(it, 'likeCount', 'like_count')),
   comments: int(rf(it, 'commentCount', 'comment_count')),
@@ -279,7 +267,9 @@ const stats = {
 const rawText = bodies.slice().sort((a, b) => b.size - a.size)[0].text;
 fs.writeFileSync(path.join(dir, 'account.json'), JSON.stringify({ ...who, capturedAt: new Date().toISOString(), outputDir: dir }, null, 2), 'utf8');
 fs.writeFileSync(path.join(dir, 'post_list.raw.json'), rawText, 'utf8');
-fs.writeFileSync(path.join(dir, 'data.json'), JSON.stringify({ account: who, stats, works: merged }, null, 2), 'utf8');
+const temp=path.join(dir,'data.json.tmp');
+fs.writeFileSync(temp, JSON.stringify({ account: who, stats, works: merged, capturedIds:[...seen] }, null, 2), 'utf8');
+fs.renameSync(temp,path.join(dir,'data.json'));
 
 const header = ['作品描述', '发布时间', '播放(readCount)', '喜欢(likeCount)', '评论(commentCount)', '转发(forwardCount)', '推荐或收藏(favCount)', '完播率(fullPlayRate)', '平均播放时长秒(avgPlayTimeSec)', '昨日播放', '涨粉(followCount)', '取关(cancelFollowCount)', '快划率(fastFlipRate)', '状态', '可见性', '作品ID'];
 const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;

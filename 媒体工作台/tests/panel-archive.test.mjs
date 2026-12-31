@@ -60,6 +60,7 @@ test('批量归档 · 临时发布池中移动未提交、缺素材和部分发�
   });
   try{
     await page.goto(base+'/#library');
+    await page.click('[data-view=grid]');
     const click=selector=>page.locator(selector).click();
     await click('#archive-start');
     assert.equal(await page.locator('.work').count(),3);

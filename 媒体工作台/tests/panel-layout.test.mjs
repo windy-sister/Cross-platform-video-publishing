@@ -50,8 +50,9 @@ test('工作台 · 单页管理、三种状态、旧回执和窄屏布局', asyn
     assert.deepEqual(overflow,[],view+' '+w+': '+JSON.stringify(overflow));
   };
   await page.goto('http://127.0.0.1:38180/#interaction');
+  await page.click('[data-view=grid]');
   await page.locator('.work').first().waitFor();
-  assert.equal(await page.locator('.topbar nav#tabs').count(),1);
+  assert.equal(await page.locator('#library nav#tabs').count(),1);
   assert.equal(await page.locator('#work-count').textContent(),'8 条');
   const states=['待发布','发布中','已发布'];
   assert.equal(await page.locator('.work').count(),8);
@@ -165,6 +166,7 @@ test('封面看板 · 悬停只播放一条，移开、筛选和打开管理时�
     return route.fulfill({status:404});
   });
   await page.goto('http://127.0.0.1:38180/');
+  await page.click('[data-view=grid]');
   const first = page.locator('.work').first();
   const actions = first.locator('.row-actions');
   await first.waitFor();

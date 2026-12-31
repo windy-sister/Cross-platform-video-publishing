@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
 
-test('多视图排版（画廊/表格/排期表/数据复盘）、亮暗主题、文案在线编辑与逾期回流', async t => {
+test('默认数据看板和海报画廊、亮暗主题、文案在线编辑与逾期回流', async t => {
   const browser = await chromium.launch({channel:'chrome', headless:true});
   t.after(() => browser.close());
   const page = await browser.newPage({viewport:{width:1280, height:820}});
@@ -65,11 +65,9 @@ test('多视图排版（画廊/表格/排期表/数据复盘）、亮暗主题�
         activeRun:{id:'r1', action:'publish', entryId:'发布中/作品A', account:'运营甲', status:'running', logTail:'封面3:4 已上传'},
       }});
     }
-    if (pathname === '/api/analytics/summary') {
-      return route.fulfill({json:{installed:true, hasData:true, generatedAt:'2026-12-19 09:30', accountCount:1, workCount:12, totalPlays:68400, totalLikes:2150}});
-    }
-    if (pathname === '/analytics/') {
-      return route.fulfill({contentType:'text/html', body:'<!doctype html><title>复盘</title><body>复盘看板</body>'});
+    if (pathname === '/api/analytics/videos') {
+      return route.fulfill({json:{today:'2026-12-19',accounts:[{platform:'wechat',key:'运营甲',name:'运营甲',updated:'2026-12-19 09:30',
+        works:[{published:true,title:'站外发布',date:'2026-12-19 08:00',plays:68400,likes:2150}]}]}});
     }
     if (pathname === '/api/entry/copy' && req.method() === 'POST') {
       const payload = req.postDataJSON();
@@ -95,6 +93,11 @@ test('多视图排版（画廊/表格/排期表/数据复盘）、亮暗主题�
   });
 
   await page.goto('http://127.0.0.1:38180/');
+  await page.locator('#analytics-board .kpi-card').first().waitFor();
+  assert.equal(await page.isVisible('#library'),false);
+  assert.equal(await page.locator('#view-switch button').count(),2);
+  assert.match(await page.innerText('#analytics-board'),/站外发布/);
+  await page.click('[data-view=grid]');
   await page.locator('.work').first().waitFor();
 
   // 1. 环境胶囊、6 步进度条、多账号卡片胶囊与双封面角标
@@ -105,10 +108,6 @@ test('多视图排版（画廊/表格/排期表/数据复盘）、亮暗主题�
   assert.equal(await card.locator('.target-icon').count(), 2);
   assert.match(await card.locator('.work-title').getAttribute('title'), /@demoA · 12-20 14:30/);
   assert.match(await card.locator('.target-icon[data-state=overdue]').getAttribute('aria-label'), /运营甲 · 已到点/);
-  await page.click('[data-view="table"]');
-  assert.match(await card.locator('.work-matrix').innerText(), /运营甲 · 已到点/);
-  await page.click('[data-view="grid"]');
-
   // 2. 亮暗主题切换
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
   await page.click('#theme-toggle');
@@ -123,19 +122,14 @@ test('多视图排版（画廊/表格/排期表/数据复盘）、亮暗主题�
   await page.waitForFunction(() => document.getElementById('overdue-bar')?.hidden === true);
   assert.equal(settledCount, 1);
 
-  // 4. 切换表格视图、排期日历矩阵与数据复盘视图（验证各屏宽无横向溢出）
-  await page.click('#view-switch [data-view=table]');
-  assert.equal(await page.locator('#works').getAttribute('data-layout'), 'table');
+  // 4. 画廊和看板在窄屏和桌面均不溢出
+  assert.equal(await page.locator('#works').getAttribute('data-layout'),'grid');
   for (const width of [320, 375, 768, 1280]) {
     await page.setViewportSize({width, height:820});
     const over = await page.evaluate(() => [...document.querySelectorAll('.queue,.work,.filters')].filter(el => el.clientWidth && el.scrollWidth > el.clientWidth + 2).map(el => el.className));
     assert.deepEqual(over, []);
   }
   await page.setViewportSize({width:1280, height:820});
-
-  await page.click('#view-switch [data-view=schedule]');
-  await page.locator('#schedule-board .sched-table').waitFor();
-  assert.match(await page.locator('#schedule-board').innerText(), /作品A标题测试/);
 
   await page.click('#view-switch [data-view=analytics]');
   await page.locator('#analytics-board .kpi-card').first().waitFor();

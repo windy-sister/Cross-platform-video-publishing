@@ -51,6 +51,7 @@ async function setup(t,entries,fail=0,holdFirst=false,auto=false,failure={status
     return route.fulfill({status:404});
   });
   await page.goto('http://127.0.0.1:38180/');
+  await page.click('[data-view=grid]');
   if (auto) {
     await page.locator('#auto-start').waitFor();
     return {page,calls,pool,release:()=>{hold=false;}};
@@ -139,9 +140,9 @@ test('一级与二级各用一份素材，四个账号独立提交，未分配�
   await page.selectOption('#tier-filter','一级号');
   assert.equal(await page.locator('#works .work').count(),1);
   assert.match(await page.innerText('#auto-total'),/一级号排期 · 1 部作品 · 2 个账号/);
-  await page.click('[data-view="schedule"]');
-  assert.deepEqual((await page.locator('.sched-table thead th').allTextContents()).slice(1),['抖音 @A','视频号 · 运营甲']);
-  await page.click('[data-view="grid"]');
+  await page.click('#auto-toggle');
+  assert.match(await page.innerText('#auto-rows'),/运营甲/);
+  assert.doesNotMatch(await page.innerText('#auto-rows'),/运营乙/);
   await page.selectOption('#tier-filter','');
   await page.click('#auto-start');
   await page.locator('#batch-result').filter({hasText:'已确认排期 4 / 4'}).waitFor({timeout:9500});
@@ -254,6 +255,7 @@ test('一键发布 · 中途回执异常即停止，不继续下一账号',async
   await page.locator('#batch-result').filter({hasText:'后续已停止'}).waitFor();
   assert.equal(calls.length,1);
   await page.reload();
+  await page.click('[data-view=grid]');
   await page.click('#batch-resume');
   await page.locator('#batch-result').filter({hasText:'提交结果待核验'}).waitFor();
   assert.equal(calls.length,1);
@@ -270,6 +272,7 @@ test('断点续发 · 验证中止后重开，跳过成功和外部已排期，�
   entries.push({...entry(4),suggestedWechat:'运营甲'});
   pool.now='2026-12-19T13:00:00+08:00';
   await page.reload();
+  await page.click('[data-view=grid]');
   await page.click('#batch-resume');
   await page.locator('#batch-result').filter({hasText:'已确认排期 2 / 2'}).waitFor({timeout:8000});
   assert.deepEqual(calls.map(c=>c.videoFile),['成片0.mp4','成片1.mp4','成片1.mp4','成片3.mp4']);
@@ -277,6 +280,7 @@ test('断点续发 · 验证中止后重开，跳过成功和外部已排期，�
   assert.equal(calls[2].schedule,'2026-12-20 08:00');
   assert.equal(calls[3].schedule,'2026-12-20 14:30');
   await page.reload();
+  await page.click('[data-view=grid]');
   assert.equal(await page.locator('#batch-resume').isVisible(),false);
 });
 
@@ -287,10 +291,12 @@ test('断点续发 · 已发请求后刷新，只接续台账中尚未提交的�
   await page.click('#auto-start');
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('publishing-workbench-batch-v2'))?.items[0].runId);
   await page.reload();
+  await page.click('[data-view=grid]');
   assert.equal(calls.length,1);
   assert.equal(await page.isDisabled('#batch-resume'),true);
   release();
   await page.reload();
+  await page.click('[data-view=grid]');
   await page.click('#batch-resume');
   await page.locator('#batch-result').filter({hasText:'已确认排期 1 / 1'}).waitFor();
   assert.deepEqual(calls.map(c=>c.accountKey||c.account),['a','运营甲']);
@@ -304,6 +310,7 @@ test('断点续发 · 同作品跨平台移目录后保留原账号，素材变�
   await page.locator('#batch-result').filter({hasText:'后续已停止'}).waitFor();
   item.title='已修改';
   await page.reload();
+  await page.click('[data-view=grid]');
   await page.click('#batch-resume');
   await page.locator('#batch-result').filter({hasText:'素材或账号已变化'}).waitFor();
   assert.equal(calls.length,2);

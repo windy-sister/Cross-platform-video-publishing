@@ -7,8 +7,8 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1">
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
   <link rel="apple-touch-icon" href="/icon.png?v=1">
-  <link rel="stylesheet" href="/panel.css?v=34">
-  <script src="/panel.js?v=49" defer></script>
+  <link rel="stylesheet" href="/panel.css?v=35">
+  <script src="/panel.js?v=50" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -26,7 +26,10 @@
         </svg>
         <h1>发布工作台</h1>
       </div>
-      <nav class="tabs" id="tabs" aria-label="按发布状态筛选"></nav>
+      <nav class="tabs" id="view-switch" aria-label="工作区">
+        <button class="tab" type="button" data-view="analytics" aria-pressed="true"><span data-icon="chart"></span>数据看板</button>
+        <button class="tab" type="button" data-view="grid" aria-pressed="false"><span data-icon="grid"></span>海报画廊</button>
+      </nav>
       <div class="header-actions">
         <div class="env-pill" id="env-status" hidden title="本地桥接与平台就绪状态">
           <i aria-hidden="true"></i><span id="env-status-text">检测环境…</span>
@@ -44,9 +47,43 @@
   </header>
   <main class="container">
     <div id="issues" class="issues" role="status" hidden></div>
-    <div id="overdue-bar" class="overdue-bar" role="status" hidden></div>
     <div id="login-notice" role="status" hidden></div>
     <div id="wb-banner" role="status" hidden></div>
+    <section id="analytics-board" aria-label="数据看板">
+      <div class="dash-head">
+        <div><h2>作品数据</h2><p id="dash-updated" class="dash-note">正在读取本地数据…</p></div>
+        <div class="dash-tools">
+          <select id="dash-account" aria-label="选择采集和查看的账号"><option value="">全部账号</option></select>
+          <select id="dash-scope" aria-label="数据范围"><option value="published">已发布视频</option><option value="all">全部作品</option></select>
+          <button id="dash-collect" class="button primary" type="button" disabled><span data-icon="refresh"></span><span>采集数据</span></button>
+        </div>
+      </div>
+      <p id="dash-message" role="status" hidden></p>
+      <div id="dash-kpis"></div>
+      <div class="dash-panels">
+        <section class="dash-card">
+          <div class="dash-head"><h3>作品表现</h3>
+            <select id="dash-days" aria-label="图表统计天数"><option value="14">近 14 天</option><option value="30">近 30 天</option><option value="7">近 7 天</option></select>
+          </div>
+          <p class="dash-note">按发布日期汇总作品的累计播放量</p>
+          <div id="dash-chart"></div>
+        </section>
+        <section class="dash-card">
+          <div class="dash-head"><h3>账号概览</h3><span class="dash-note">作品 / 播放</span></div>
+          <div id="dash-accounts"></div>
+        </section>
+      </div>
+      <section class="dash-card">
+        <div class="dash-head">
+          <h3>视频数据 <small id="dash-count"></small></h3>
+          <select id="dash-order" aria-label="视频数据排序"><option value="plays">播放量最高</option><option value="date">最新发布</option><option value="likes">点赞最多</option><option value="comments">评论最多</option></select>
+        </div>
+        <div id="dash-list"></div>
+        <div id="dash-pages"></div>
+      </section>
+    </section>
+    <div id="library" hidden>
+    <div id="overdue-bar" class="overdue-bar" role="status" hidden></div>
     <div id="batch-result" role="status" hidden></div>
     <section id="auto-plan" class="auto-plan" aria-label="全平台自动排期" hidden>
       <div class="auto-head">
@@ -82,15 +119,8 @@
     </section>
     <section class="queue" id="queue" aria-label="作品管理">
       <div class="queue-heading">
-        <div class="queue-top">
-          <h2 class="sr-only">作品看板<span id="work-count"></span></h2>
-          <div class="view-switch" id="view-switch" role="group" aria-label="切换排版视图">
-            <button type="button" data-view="grid" aria-pressed="true" title="海报画廊卡片"><span data-icon="grid"></span><span>画廊</span></button>
-            <button type="button" data-view="table" aria-pressed="false" title="紧凑巡检表格"><span data-icon="table"></span><span>表格</span></button>
-            <button type="button" data-view="schedule" aria-pressed="false" title="14天账号排期矩阵"><span data-icon="clock"></span><span>排期表</span></button>
-            <button type="button" data-view="analytics" aria-pressed="false" title="播放与完播数据复盘"><span data-icon="chart"></span><span>数据复盘</span></button>
-          </div>
-        </div>
+        <h2 class="sr-only">海报画廊<span id="work-count"></span></h2>
+        <nav id="tabs" class="tabs" aria-label="按发布状态筛选"></nav>
         <div class="queue-toolbar" id="queue-toolbar">
           <div class="platform-group">
             <div class="platforms" id="platforms" role="group" aria-label="按平台筛选"></div>
@@ -123,9 +153,8 @@
         <button id="archive-dismiss" type="button" class="text-button">关闭</button>
       </div>
       <div id="works" aria-live="polite"><div class="empty">正在读取作品…</div></div>
-      <div id="schedule-board" class="schedule-board" hidden></div>
-      <div id="analytics-board" class="analytics-board" hidden></div>
     </section>
+    </div>
   </main>
 
   <div id="mark-help" hidden role="status">点击要修改的位置 · Esc 退出</div>

@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import {collectDouyin} from './douyin_collect.mjs';
 import {applyCovers, finishCaption, getPublishPage, readCovers, waitForVideoUpload} from './douyin_covers.mjs';
 import {checkVideo} from '../媒体工作台/check-video.mjs';
 import {prepareLocationPrivacy,verifyLocationPrivacy} from './douyin_privacy.mjs';
@@ -631,9 +632,37 @@ async function recoverCovers(jobPath) {
   }
 }
 
+async function cmdCollect(accountKey,profileDir,chromeExe,label,folder) {
+  const {cdp,port}=await launchChrome(chromeExe,profileDir,MANAGE_URL);
+  let tab;
+  try {
+    const page=await getPublishPage(port,cdp);
+    await assertCreatorReady(page);
+    await verifyCreatorName(page,'',label);
+    tab=await page.context().newPage();
+    const works=await collectDouyin(tab,log);
+    await assertCreatorReady(tab);
+    await verifyCreatorName(tab,'',label);
+    fs.mkdirSync(folder,{recursive:true});
+    const temp=path.join(folder,'data.tmp');
+    fs.writeFileSync(temp,JSON.stringify({account:{key:accountKey,label},works}));
+    fs.renameSync(temp,path.join(folder,'data.json'));
+    log('采集完成，共 '+works.length+' 条作品');
+  } catch (error) {
+    if (/验证|登录/.test(error.message)) tab=null;
+    throw error;
+  } finally {
+    await tab?.close().catch(()=>{});
+    cdp.close();
+  }
+}
+
 const [, , cmd, ...rest] = process.argv;
 try {
-  if (cmd === 'covers') {
+  if (cmd === 'collect') {
+    await cmdCollect(...rest);
+    process.exit(0);
+  } else if (cmd === 'covers') {
     await recoverCovers(rest[0]);
     process.exit(0);
   } else if (cmd === 'login') {

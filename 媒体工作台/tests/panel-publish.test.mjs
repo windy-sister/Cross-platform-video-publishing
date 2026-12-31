@@ -34,6 +34,7 @@ test('登录菜单直接选择视频号，编辑名称和角色后仅按新昵�
     return route.fulfill({status:404});
   });
   await page.goto('http://127.0.0.1:38180/');
+  await page.click('[data-view=grid]');
   await page.click('#login-open');
   await page.getByRole('button',{name:'编辑视频号 账号甲'}).click();
   assert.equal(await page.inputValue('#wx-edit-role'),'管理员');
@@ -118,6 +119,7 @@ test('单页发布 · 账号范围、立即、定时、草稿和精简提示（�
     }
   });
   await page.goto('http://127.0.0.1:38180/#overview');
+  await page.click('[data-view=grid]');
   const message=(logTail,status='failed')=>page.evaluate(run=>taskMessage(run),
     {action:'publish',account:'示例号',status,logTail});
   assert.match(await message('账号不符，正在退出当前视频号\n已退出当前视频号','running'),/正在重新登录并选择「示例号」/);

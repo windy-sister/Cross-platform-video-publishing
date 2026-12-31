@@ -22,6 +22,7 @@ from covers import import_cover, require_covers, scan_covers
 from panel_features import (
     detect_overdue_schedules,
     read_analytics_summary,
+    read_account_videos,
     save_entry_copy,
     serve_analytics_asset,
     settle_overdue_entries,
@@ -2100,6 +2101,9 @@ class Panel(BaseHTTPRequestHandler):
                 self.reply_json(200, snapshot)
             elif url.path == "/api/workbench/status":
                 self.reply_json(200, get_workbench_status(self.server.pool))
+            elif url.path == "/api/analytics/videos":
+                wb_dir = workbench_dir(self.server.pool)
+                self.reply_json(200, read_account_videos(wb_dir, load_wechat_accounts(wb_dir), DOUYIN_ACCOUNTS))
             elif url.path == "/api/analytics/summary":
                 self.reply_json(200, read_analytics_summary(workbench_dir(self.server.pool)))
             elif url.path == "/analytics":
@@ -2330,7 +2334,7 @@ class Panel(BaseHTTPRequestHandler):
                 os.startfile(str(exe))
                 self.reply_json(200, {"ok": True})
 
-            elif url.path == "/api/douyin/login":
+            elif url.path in ("/api/douyin/login", "/api/douyin/collect"):
                 if self.headers.get_content_type() != "application/json":
                     raise ValueError("请使用 JSON 请求")
                 account_key = str(body.get("accountKey") or "").strip()
@@ -2340,17 +2344,24 @@ class Panel(BaseHTTPRequestHandler):
                 if not chrome_exe:
                     raise ValueError("未找到本机 Google Chrome")
                 profile_dir = douyin_profiles_dir() / account_key
-                run_id = "dy-login-" + datetime.now(BEIJING).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
+                collect = url.path.endswith("/collect")
+                action = "collect" if collect else "login"
+                label = DOUYIN_ACCOUNTS[account_key]["label"]
+                args = [str(HERE / "douyin_chrome.mjs"), action, account_key, str(profile_dir), chrome_exe]
+                if collect:
+                    folder = workbench_dir(self.server.pool) / "workspace" / ".data" / "douyin" / account_key
+                    args.extend([label, str(folder)])
+                run_id = "dy-" + action + "-" + datetime.now(BEIJING).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
                 log_file = douyin_profiles_dir() / "logs" / f"{run_id}.log"
                 rec = launch_node_run(
                     self.server.pool,
                     {
                         "id": run_id,
-                        "action": "douyin-login",
-                        "title": f"登录 {DOUYIN_ACCOUNTS[account_key]['label']}",
-                        "account": DOUYIN_ACCOUNTS[account_key]["label"],
+                        "action": "collect" if collect else "douyin-login",
+                        "title": ("采集 " if collect else "登录 ") + label,
+                        "account": label,
                     },
-                    [str(HERE / "douyin_chrome.mjs"), "login", account_key, str(profile_dir), chrome_exe],
+                    args,
                     log_file,
                 )
                 self.reply_json(202, {"id": rec["id"], "status": rec["status"]})
@@ -2486,11 +2497,11 @@ class Panel(BaseHTTPRequestHandler):
                 check_wechat_window()
                 wb_dir, engine = self._require_workbench()
                 accounts_arg = str(body.get("accounts") or "").strip()
-                if not accounts_arg:
-                    configured = load_wechat_accounts(wb_dir)
-                    if not configured:
-                        raise ValueError("尚未配置可采集的视频号账号")
-                    accounts_arg = ",".join(configured)
+                configured = load_wechat_accounts(wb_dir)
+                names = list(dict.fromkeys(n.strip() for n in accounts_arg.split(","))) if accounts_arg else configured
+                if not names or any(n not in configured or "," in n or not n for n in names):
+                    raise ValueError("请选择已配置的视频号账号")
+                accounts_arg = ",".join(names)
                 run_id = "collect-" + datetime.now(BEIJING).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
                 meta = {
                     "id": run_id,

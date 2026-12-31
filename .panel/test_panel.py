@@ -494,9 +494,21 @@ class LedgerAndGuardTests(ExampleAccountTests):
             node.assert_not_called()
             post("/api/douyin/login", {"accountKey":"demoA"})
             self.assertEqual(node.call_args.args[2][1:3], ["login", "demoA"])
+            with self.assertRaises(HTTPError):
+                post("/api/douyin/collect", {"accountKey": "../unknown"})
+            post("/api/douyin/collect", {"accountKey":"demoA"})
+            self.assertEqual(node.call_args.args[1]["action"], "collect")
+            self.assertEqual(node.call_args.args[2][1:3], ["collect", "demoA"])
+            self.assertEqual(node.call_args.args[2][-1], str(wb / "workspace" / ".data" / "douyin" / "demoA"))
             switch = "/api/workbench/switch-account"
             (wb / "workspace").mkdir()
             (wb / "workspace" / "wechat-accounts.json").write_text('["示例频道"]',encoding="utf8")
+            with patch.object(server, "launch_via_bridge", return_value={"id":"collect","status":"running"}) as bridge:
+                with self.assertRaises(HTTPError):
+                    post("/api/workbench/collect", {"accounts":"未登记"})
+                bridge.assert_not_called()
+                post("/api/workbench/collect", {"accounts":"示例频道"})
+                self.assertEqual(bridge.call_args.args[2], {"action":"collect","accounts":"示例频道","switchInSession":True})
             script = wb / "tools" / "sph" / "select-account.mjs"
             script.parent.mkdir(parents=True)
             script.touch()
@@ -973,6 +985,28 @@ class LedgerAndGuardTests(ExampleAccountTests):
         self.assertEqual(nested["totalLikes"], 90)
         self.assertIsNotNone(server.serve_analytics_asset(self.tmp / "媒体工作台", "/analytics/"))
         self.assertIsNone(server.serve_analytics_asset(self.tmp / "媒体工作台", "/analytics/../../secret.txt"))
+
+
+    def test_account_dashboard_latest_owned_snapshot_only(self):
+        base = self.tmp / "workspace" / ".data"
+        wx = base / "sph" / "频道" / "2026-12-10"
+        dy = base / "douyin" / "demo"
+        wx.mkdir(parents=True)
+        dy.mkdir(parents=True)
+        data = {"account": {"finder": "频道", "user": "隐私字段"}, "works": [
+            {"id": "a", "desc": "站外作品", "status": "正常", "plays": 7},
+            {"id": "b", "status": "正常", "scheduled": True},
+            {"id": "c", "status": "正常", "date": "2099-01-01 12:00"},
+            {"id": "d", "status": "正常"}], "capturedIds": ["a", "b", "c"]}
+        (wx / "data.json").write_text(json.dumps(data), encoding="utf8")
+        (dy / "data.json").write_text(json.dumps({"account": {"label": "抖音 其他"}, "works": data["works"]}), encoding="utf8")
+        result = server.read_account_videos(self.tmp, ["频道"], {"demo": {"label": "抖音 示例"}})
+        self.assertNotIn("隐私字段", str(result))
+        a, b = result["accounts"]
+        self.assertEqual([w["published"] for w in a["works"]], [True, False, False])
+        self.assertIsNone(a["works"][0]["likes"])
+        self.assertEqual(b["works"], [])
+        self.assertFalse(b["updated"])
 
 
 class LiveSnapshotTests(unittest.TestCase):
