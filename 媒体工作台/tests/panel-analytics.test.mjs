@@ -106,37 +106,92 @@ test('3 秒只取对应留存点或显式数据，未知值与真实零区分',(
   assert.equal(douyinMetrics({bounce_rate_2s:'0.1234'}).bounce2s,12.34);
 });
 
-test('抖音详情只读取本作品的评论和作者回复，翻页去重，识别逐秒留存',async t=>{
-  const page=await offline(t);
-  const context=page.context();
-  const work={id:'1234',plays:232,comments:3};
-  let requests=0;
+test('抖音在管理页内翻页读取评论、作者回复与留存，不打开详情页',async t=>{
+  const page=await offline(t),context=page.context();
+  const work={id:'1234',plays:232,comments:4};
+  const requests=[],opened=[];
+  context.on('page',tab=>opened.push(tab));
   await context.route('**/*',route=>{
-    const req=route.request(),url=new URL(req.url());
-    assert.equal(req.method(),'GET');
-    if (url.pathname.includes('work-detail')) return route.fulfill({contentType:'text/html',body:
-      '<meta charset=utf-8><button onclick="fetch(\'/realtime/analysis/data_center\')">流量分析</button>'+
-      '<div class="comment-total-bar-test"></div><div class="comment-item-test">'+
-      '<button onclick="fetch(\'/comment/list/reply/\');this.remove()">查看1条回复</button></div>'+
-      '<script>fetch("/comment/list/select/")</script>'});
-    if (url.pathname.includes('data_center')) return route.fulfill({json:{analysis_trend:{
+    const req=route.request(),url=new URL(req.url()),q=url.searchParams;
+    if (req.url()===MANAGE_URL) return route.fulfill({contentType:'text/html',body:'<main>作品管理</main>'});
+    requests.push([req.method(),url.pathname.split('/').filter(Boolean).pop(),q.get('cursor')]);
+    if (url.origin!=='https://creator.douyin.com' || (q.get('aweme_id')||q.get('item_id'))!==work.id) return route.abort();
+    if (url.pathname.endsWith('/data_center')) return route.fulfill({json:{status_code:0,analysis_trend:{
       current_item:[{key:'00:03',value:.612}],similar_author:[{key:'00:03',value:.802}]}}});
-    if (url.pathname.includes('/comment/list/')) {
-      requests++;
-      const c={aweme_id:'1234',cid:'1',text:'评论',user:{nickname:'访客',uid:'007'}};
-      const mine={...c,cid:'2',text:'我的回复',user:{uid:'owner'},reply_id:'1'};
-      const comments=url.pathname.includes('/reply/')?[mine,{...c,cid:'3',text:'回复'}]:
-        [c,c,{...c,cid:'4',aweme_id:'其他'}];
-      return route.fulfill({json:{total:1,comments,has_more:0}});
-    }
+    const c={aweme_id:'1234',cid:'1',text:'评论',user:{nickname:'访客',uid:'007'}};
+    const mine={...c,cid:'2',text:'我的回复',user:{uid:'owner'},reply_id:'1'};
+    const more=q.get('cursor')==='0';
+    if (url.pathname.endsWith('/reply/') && q.get('comment_id')==='1')
+      return route.fulfill({json:{status_code:0,total:2,comments:more?[mine]:[mine,{...c,cid:'3'}],has_more:+more,cursor:8}});
+    if (url.pathname.endsWith('/select/')) return route.fulfill({json:{status_code:0,total:2,
+      comments:more?[{...c,reply_comment_total:2,reply_comment:[mine]}]:[c,{...c,cid:'4'}],has_more:+more,cursor:7}});
     return route.abort();
   });
-  await readDouyinDetails(context,{work,author:'owner'});
-  assert.equal(requests,2);
+  await page.goto(MANAGE_URL);
+  const progress=[];
+  await readDouyinDetails(page,{work,author:'owner'},n=>progress.push(n));
+  assert.deepEqual(progress,[2,3,3,4]);
+  assert.deepEqual(requests,[['GET','select','0'],['GET','select','7'],['GET','reply','0'],['GET','reply','8'],['GET','data_center',null]]);
+  assert.equal(opened.length,0);
+  assert.equal(page.url(),MANAGE_URL);
   assert.equal(work.play3s,61.2);
-  assert.equal(work.threads.length,3);
+  assert.equal(work.threads.length,4);
   assert.equal(work.threads.filter(c=>c.mine).length,1);
   assert.equal(work.commentsComplete,true);
+  assert.equal(work.threads.find(c=>c.id==='3').replyTo,'1');
+  await readDouyinDetails(page,{work:{id:'567',comments:0,play3s:0,plays:100}});
+  assert.equal(requests.length,5);
+});
+
+test('抖音不混入其他作品的评论，重复游标终止，验证与限流不继续读取',async t=>{
+  const page=await offline(t);
+  let calls=0,code=200;
+  await page.route('**/*',route=>{
+    if (route.request().url()===MANAGE_URL) return route.fulfill({contentType:'text/html',body:'<main>作品管理</main>'});
+    calls++;
+    return route.fulfill({status:code,json:{status_code:0,cursor:0,has_more:1,
+      comments:[{aweme_id:'1234',cid:'1',text:'评论'},{aweme_id:'5678',cid:'2',text:'其他作品'}]}});
+  });
+  await page.goto(MANAGE_URL);
+  const work={id:'1234',comments:2,plays:0};
+  await readDouyinDetails(page,{work});
+  assert.equal(calls,1);
+  assert.equal(work.commentsComplete,false);
+  assert.equal(work.threads.length,1);
+  code=403;
+  await assert.rejects(readDouyinDetails(page,{work}),/安全验证/);
+  code=429;
+  await assert.rejects(readDouyinDetails(page,{work}),/请求频繁/);
+  assert.equal(calls,3);
+});
+
+test('抖音全量采集只加载一个文档，跳过定时作品、零评论和已有留存的请求',async t=>{
+  const page=await offline(t),requests=[];
+  const rows=['作品一','作品二','定时作品'].map((title,i)=>({
+    aweme_id:String(i+1),desc:title,author:{uid:'creator'},create_time:1798755540,
+    statistics:{play_count:120,comment_count:i===1?0:1}
+  }));
+  const cards=rows.map((w,i)=>'<article data-item-id="'+w.aweme_id+'"><h2 class="creator-work-card__title-test">'+
+    w.desc+'</h2><div>'+(i===2?'定时发布':'已发布')+' 2026年12月10日 09:00</div></article>').join('');
+  await page.context().route('**/*',route=>{
+    const req=route.request(),url=new URL(req.url()),q=url.searchParams;
+    if (url.pathname==='/favicon.ico') return route.abort();
+    requests.push([req.resourceType(),q.get('aweme_id')||q.get('item_id')]);
+    if (req.url()===MANAGE_URL) return route.fulfill({contentType:'text/html',body:'<meta charset=utf-8><main class="manage-v2-list-test"></main>'+
+      '<script>fetch("/work_list").then(r=>r.json()).then(()=>document.querySelector("main").innerHTML='+
+      JSON.stringify(cards+'<div class="load-more-test">没有更多作品</div>')+')</script>'});
+    if (url.pathname==='/work_list') return route.fulfill({json:{aweme_list:rows,items:[
+      {description:'作品一',create_time:1798755540,metrics:{play_rate_3s:0.43}}]}});
+    if (url.pathname.endsWith('/select/')) return route.fulfill({json:{status_code:0,has_more:0,total:1,
+      comments:[{aweme_id:'1',cid:'10',user:{uid:'creator'},text:'作者留言'}]}});
+    if (url.pathname.endsWith('/data_center')) return route.fulfill({json:{status_code:0,
+      analysis_trend:{current_item:[{key:'00:03',value:0.76}]}}});
+    return route.abort();
+  });
+  const works=await collectDouyin(page,()=>{},true);
+  assert.deepEqual(requests,[['document',null],['fetch',null],['fetch','1'],['fetch','2']]);
+  assert.equal(works[0].threads[0].mine,true);
+  assert.deepEqual(works.map(w=>w.play3s),[43,76,null]);
 });
 
 test('抖音只读管理页滚动补齐多页、保留状态、解析缩写和空缺字段',async t=>{
@@ -196,16 +251,17 @@ test('视频号读取至第 51 页，账号复核后保存 ID 和定时状态',a
     await fs.rm(temp,{recursive:true,force:true,maxRetries:3});
   });
   let authChecks=0;
+  const requested=[];
   await context.route('**/*',route=>{
     const req=route.request(),url=new URL(req.url());
-    if (url.pathname==='/platform') return route.fulfill({contentType:'text/html',body:
-      '<div id="app"></div><script>app.__vue__={$router:{push(){fetch("/micro/content/cgi-bin/mmfinderassistant-bin/post/post_list")}}}</script>'});
+    if (url.pathname==='/platform') return route.fulfill({contentType:'text/html',body:'<main>无需切换页面</main>'});
     if (url.pathname.endsWith('/auth_data')) {
       authChecks++;
       return route.fulfill({json:{errCode:0,data:{finderUser:{nickname:'示例频道',finderUsername:'demo'}}}});
     }
     if (url.pathname.endsWith('/post_list')) {
-      const p=req.postDataJSON()?.currentPage||1;
+      const p=req.postDataJSON()?.currentPage;
+      requested.push(p);
       const list=Array.from({length:20},(_,i)=>({exportId:p+'-'+i,status:1,desc:'模拟作品',readCount:10,
         createTime:1750000000,...(p===1&&i===0?{handleStatus:2,effectiveTime:1893456000}:{})}));
       return route.fulfill({json:{errCode:0,data:{list,totalCount:1020,continueFlag:p<51}}});
@@ -217,6 +273,8 @@ test('视频号读取至第 51 页，账号复核后保存 ID 和定时状态',a
   const port=(await fs.readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split(/\r?\n/)[0];
   await promisify(execFile)(process.execPath,[path.resolve(import.meta.dirname,'../collect-data.mjs'),port,'示例频道','--out',temp],{timeout:40000,windowsHide:true});
   assert.equal(authChecks,2);
+  assert.deepEqual(requested,Array.from({length:51},(_,i)=>i+1));
+  assert.equal(page.url(),'https://channels.weixin.qq.com/platform');
   const folder=path.join(temp,'示例频道');
   const data=JSON.parse(await fs.readFile(path.join(folder,(await fs.readdir(folder))[0],'data.json'),'utf8'));
   assert.equal(data.capturedIds.length,1020);

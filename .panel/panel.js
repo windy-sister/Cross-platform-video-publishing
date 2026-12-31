@@ -2912,7 +2912,7 @@ dashButton.onclick=async()=>{
         run=workbench.activeRun;
         if (run?.id!==job.id) throw Error("任务已变更，已停止后续采集");
         if (run.status==="running") {
-          const progress=(run.logTail||"").match(/(?:读取评论与留存|读取视频号评论) \d+ \/ \d+|已读取 \d+ 条作品/g)?.at(-1);
+          const progress=(run.logTail||"").match(/(?:读取评论与留存|读取视频号评论) \d+ \/ \d+(?: · 本条已读 \d+ 条评论)?|已读取 \d+ 条作品/g)?.at(-1);
           if (progress) dashNotice("正在采集 "+(i+1)+" / "+selected.length+" · "+dashLabel(a)+" · "+progress);
           await new Promise(resolve=>setTimeout(resolve,1500));
         }

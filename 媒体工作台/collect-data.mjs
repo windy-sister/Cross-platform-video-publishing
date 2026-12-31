@@ -1,7 +1,6 @@
 // 顺带采集当前登录视频号的作品数据（只读，不发布、不改数据）
 // 用法：node tools/sph/collect-data.mjs <调试端口> [目标视频号昵称] [--out 输出根目录]
-// 说明：连到已登录 channels.weixin.qq.com 的标签页，用 SPA 路由进入视频管理，
-//       拦截它自己发出的 mmfinderassistant-bin/post/post_list 响应，落 JSON + CSV。
+// 复用已登录的视频号助手会话，直接分页读取作品和评论，不切换路由。
 import fs from 'node:fs';
 import path from 'node:path';
 import {wechatMetrics,numeric} from './video-insights.mjs';
@@ -14,29 +13,25 @@ const OUT_ROOT = outIdx >= 0 && args[outIdx + 1]
   ? path.resolve(args[outIdx + 1])
   : path.join(process.cwd(), '.data', 'sph');
 const BASE = `http://127.0.0.1:${PORT}`;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const race = (p, ms, l) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout ' + l)), ms))]);
 const T0 = Date.now();
 const T = (s) => console.log(`[${((Date.now() - T0) / 1000).toFixed(1)}s] ${s}`);
 
 function makeClient(ws) {
-  let seq = 0; const pending = new Map(); const events = []; const contexts = new Map();
+  let seq = 0; const pending = new Map();
   ws.addEventListener('message', (ev) => {
     const m = JSON.parse(ev.data);
-    if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); return; }
-    if (m.method) events.push(m);
-    if (m.method === 'Runtime.executionContextCreated' && m.params.context.auxData?.isDefault) contexts.set(m.params.context.auxData.frameId, m.params.context.id);
-    if (m.method === 'Runtime.executionContextDestroyed') { for (const [k, v] of contexts) if (v === m.params.executionContextId) contexts.delete(k); }
+    if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); }
   });
   const send = (method, params = {}) => new Promise((resolve, reject) => {
     const id = ++seq; pending.set(id, (m) => (m.error ? reject(new Error(m.error.message)) : resolve(m.result)));
     ws.send(JSON.stringify({ id, method, params }));
   });
-  return { send, events, contexts };
+  return { send };
 }
 
 const list = await (await fetch(`${BASE}/json/list`)).json();
-const pages = list.filter((t) => t.type === 'page' && String(t.url || '').includes('channels.weixin.qq.com'));
+const pages = list.filter(t => t.type === 'page' && t.url?.startsWith('https://channels.weixin.qq.com/'));
 if (!pages.length) { console.error('NO_PAGE: 没有找到 channels.weixin.qq.com 标签页，请先登录视频号助手'); process.exit(2); }
 T('候选标签页: ' + JSON.stringify(pages.map((p) => p.url.slice(0, 60))));
 
@@ -84,9 +79,7 @@ if (!chosenPage) {
 const ws = new WebSocket(chosenPage.webSocketDebuggerUrl);
 await new Promise((res, rej) => { ws.addEventListener('open', res); ws.addEventListener('error', rej); });
 const c = makeClient(ws);
-for (const m of ['Page.enable', 'Runtime.enable', 'Network.enable']) await race(c.send(m), 10000, m).catch(() => {});
-await sleep(600);
-
+await race(c.send('Runtime.enable'), 10000, 'Runtime.enable');
 const evalIn = async (ctx, expr, byValue = true) => {
   const p = { expression: expr, returnByValue: byValue, awaitPromise: true };
   if (ctx) p.contextId = ctx;
@@ -97,48 +90,22 @@ const who = chosenWho;
 T('使用标签页: ' + String(chosenPage.url || '').slice(0, 60));
 T('当前登录: ' + JSON.stringify(who));
 
-// 用 SPA 路由强制重新加载作品列表（不改 URL、不刷新整页，避免丢登录态）
-const pushRoute = async (route) => {
-  const r = await evalIn(null, `(() => {
-    const app = document.querySelector('#app'); const vm = app && app.__vue__; const router = vm && vm.$router;
-    if (!router) return 'no-router';
-    try { router.push('${route}'); return 'pushed'; } catch (e) { return 'err:' + e.message; }
-  })()`).catch(() => null);
-  return r && r.value;
-};
-let href = String((await evalIn(null, 'location.href')).value || '');
-T('起始 URL: ' + href);
-if (href.includes('/post/list')) {
-  T('已在视频管理，先切走再切回以触发接口刷新');
-  await pushRoute('/platform');
-  await sleep(1800);
+if (!who.finderId) throw Error('未识别账号，无法读取完整作品列表');
+async function readPage(currentPage) {
+  const body={pageSize:20,currentPage,userpageType:11,stickyOrder:true,timestamp:String(Date.now()),
+    _log_finder_uin:'',_log_finder_id:who.finderId,rawKeyBuff:'',pluginSessionId:null,scene:7,reqScene:7};
+  const rr=await evalIn(null,`(async()=>{
+    if (location.origin!=='https://channels.weixin.qq.com') return null;
+    const resp=await fetch('/micro/content/cgi-bin/mmfinderassistant-bin/post/post_list',{
+      method:'POST',credentials:'same-origin',mode:'same-origin',redirect:'error',signal:AbortSignal.timeout(15000),
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(${JSON.stringify(body)})});
+    if (!resp.ok) throw Error('读取失败');
+    return await resp.text();
+  })()`);
+  const json=JSON.parse(rr?.value||'null');
+  if (!json?.data || Number(json.errCode||0)!==0) throw Error('视频号分页失败，保留上次采集');
+  return json;
 }
-T('进入视频管理: ' + (await pushRoute('/platform/post/list')));
-await sleep(4000);
-// 等 post_list 响应回来（最多 20 秒）
-const API_RE = /mmfinderassistant-bin\/(?:post\/(?:post_list|finderNewLifePostList)|statistic\/post_list)/i;
-let captured = [];
-for (let i = 0; i < 20 && !captured.length; i++) {
-  captured = [...new Set(c.events
-    .filter((e) => e.method === 'Network.responseReceived' && API_RE.test(e.params.response.url))
-    .map((e) => e.params.requestId))];
-  if (!captured.length) await sleep(1000);
-}
-if (!captured.length) { console.error('NO_DATA: 没有捕获到 post_list 接口响应'); process.exit(11); }
-T('捕获到接口响应数: ' + captured.length);
-
-const bodies = [];
-for (const requestId of captured) {
-  try {
-    const r = await race(c.send('Network.getResponseBody', { requestId }), 12000, 'body');
-    const text = r.base64Encoded ? Buffer.from(r.body, 'base64').toString('utf8') : r.body;
-    if (!text || text.length > 8_000_000) continue;
-    let json; try { json = JSON.parse(text); } catch { continue; }
-    bodies.push({ json, text, size: text.length });
-  } catch {}
-}
-if (!bodies.length) { console.error('NO_DATA: 响应体为空'); process.exit(11); }
-
 function digPosts(json) {
   const d = (json && json.data) || {};
   for (const key of ['list', 'post_list', 'object_list', 'objectList', 'feeds', 'posts']) {
@@ -155,7 +122,7 @@ function digPosts(json) {
   }
   return [];
 }
-const best = bodies.map((b) => ({ ...b, posts: digPosts(b.json) })).sort((a, b) => b.posts.length - a.posts.length)[0];
+const firstPage=await readPage(1);
 const pickId = (it) => String(it.exportId || it.objectId || it.object_id || it.id || '');
 const seen = new Set();
 const posts = [];
@@ -166,26 +133,15 @@ function appendPage(items) {
     if (!seen.has(id)) {seen.add(id); posts.push(it);}
   }
 }
-appendPage(best.posts);
-let pageData=best.json.data;
+appendPage(digPosts(firstPage));
+let pageData=firstPage.data;
 let total=Number(pageData?.totalCount??NaN);
 if (!posts.length && !(Array.isArray(pageData?.list) && total===0)) throw Error('没有识别到作品列表');
 for (let p=2; ;p++) {
   if (Number.isFinite(total) && seen.size>=total) break;
   if (!Number.isFinite(total) && (pageData.continueFlag===false || (!pageData.continueFlag && digPosts({data:pageData}).length<20))) break;
-  if (!who.finderId) throw Error('未识别账号，无法读取完整作品列表');
-  const body={pageSize:20,currentPage:p,userpageType:11,stickyOrder:true,timestamp:String(Date.now()),
-    _log_finder_uin:'',_log_finder_id:who.finderId,rawKeyBuff:'',pluginSessionId:null,scene:7,reqScene:7};
-  const rr=await evalIn(null,`(async()=>{
-    const resp=await fetch('/micro/content/cgi-bin/mmfinderassistant-bin/post/post_list',{
-      method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(${JSON.stringify(body)})});
-    if (!resp.ok) throw Error('读取失败');
-    return await resp.text();
-  })()`);
-  const json=JSON.parse(rr?.value||'null');
-  pageData=json?.data;
-  if (!pageData || Number(json.errCode||0)!==0) throw Error('视频号分页失败，保留上次采集');
-  const items=digPosts(json), before=seen.size;
+  pageData=(await readPage(p)).data;
+  const items=digPosts({data:pageData}), before=seen.size;
   if (pageData.totalCount!=null) total=Number(pageData.totalCount);
   if (!items.length && !Number.isFinite(total) && Array.isArray(pageData.list) && !pageData.continueFlag) break;
   appendPage(items);
@@ -277,7 +233,7 @@ const stats = {
   avgFastFlip: Number(avg('fastFlip').toFixed(2)),
 };
 
-const rawText = bodies.slice().sort((a, b) => b.size - a.size)[0].text;
+const rawText = JSON.stringify(firstPage);
 fs.writeFileSync(path.join(dir, 'account.json'), JSON.stringify({ ...who, capturedAt: new Date().toISOString(), outputDir: dir }, null, 2), 'utf8');
 fs.writeFileSync(path.join(dir, 'post_list.raw.json'), rawText, 'utf8');
 const temp=path.join(dir,'data.json.tmp');

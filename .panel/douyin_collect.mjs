@@ -125,8 +125,15 @@ export async function collectDouyin(page,log=()=>{},deep=false) {
           if (deep) {
             page.off('response',listener);
             for (const [i,target] of targets.entries()) {
-              log('读取评论与留存 '+(i+1)+' / '+targets.length);
-              await readDouyinDetails(page.context(),target);
+              const progress='读取评论与留存 '+(i+1)+' / '+targets.length;
+              log(progress);
+              if (i) await page.waitForTimeout(250);
+              let last=Date.now();
+              await readDouyinDetails(page,target,count=>{
+                if (Date.now()-last<5000) return;
+                log(progress+' · 本条已读 '+count+' 条评论');
+                last=Date.now();
+              });
             }
           }
           return works;
@@ -141,81 +148,99 @@ export async function collectDouyin(page,log=()=>{},deep=false) {
   }
 }
 
-export async function readDouyinDetails(context,{work,author}) {
-  const tab=await context.newPage(),threads=new Map(),pending=new Set();
-  let hasMore=true,received=false,topCount=0,total=null,blocked=false;
-  const accept=c=>{
-    if (String(c?.aweme_id)!==work.id) return;
+// 只在已核验的管理页内读取当前账号的作品。由浏览器处理会话，不复制登录凭据。
+const commentPath='/web/api/third_party/aweme/api/comment/read/aweme/v1/web/comment/list/';
+const trendPath='/janus/douyin/creator/data/realtime/analysis/data_center';
+
+async function getDetail(page,path,params) {
+  // 后台标签被冻结时，浏览器里的 AbortSignal 也可能暂停计时。
+  let timeout;
+  try {
+    return await Promise.race([
+      requestDetail(page,path,params),
+      new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('抖音读取超时，保留上次采集')),20000);})
+    ]);
+  } finally {clearTimeout(timeout);}
+}
+
+async function requestDetail(page,path,params) {
+  if (page.url().split(/[?#]/)[0]!==MANAGE_URL) throw Error('抖音管理页已变化，保留上次采集');
+  await assertCreatorReady(page);
+  const result=await page.evaluate(async ({path,params})=>{
+    if (location.origin!=='https://creator.douyin.com') return null;
+    try {
+      const response=await fetch(path+'?'+new URLSearchParams(params),{
+        credentials:'same-origin',mode:'same-origin',redirect:'error',signal:AbortSignal.timeout(12000)
+      });
+      return {status:response.status,json:response.ok?await response.json().catch(()=>null):null};
+    } catch {return null;}
+  },{path,params});
+  const json=result?.json;
+  if (result?.status===429 || /频繁|限流/.test(json?.status_msg)) throw Error('抖音请求频繁，已停止，请稍后采集');
+  if ([401,403].includes(result?.status) || /登录|验证|滑块|verify|captcha/i.test(json?.status_msg) || json?.verify_center_decision_conf)
+    throw Error('抖音需要登录或安全验证，已停止采集');
+  if (!json || Number(json.status_code)!==0) throw Error('抖音明细未正常返回，已停止并保留上次采集');
+  return json;
+}
+
+export async function readDouyinDetails(page,{work,author},onProgress=()=>{}) {
+  if (!/^\d+$/.test(work.id)) throw Error('作品标识无效');
+  const threads=new Map(),replies=new Map();
+  let complete=true;
+  const accept=(c,parent='')=>{
+    if (String(c?.aweme_id)!==work.id || !c.cid) {complete=false;return;}
     const text=c.text||(c.image_list?.length?'[图片]':c.video_list?.length?'[视频]':c.decorated_emoji_info?'[表情]':'');
+    const replyTo=[c.reply_to_reply_id,c.reply_id,parent].find(v=>v && String(v)!=='0');
     const record=commentRecord(c.cid,c.user?.nickname,text,c.create_time,c.digg_count,
-      author && String(c.user?.uid)===author,c.reply_to_reply_id && c.reply_to_reply_id!=='0'?c.reply_to_reply_id:c.reply_id);
+      author && String(c.user?.uid)===author,replyTo);
     if (record) threads.set(record.id,record);
-    for (const child of c.reply_comment||[]) accept(child);
+    const nested=Array.isArray(c.reply_comment)?c.reply_comment:[];
+    for (const child of nested) accept(child,String(c.cid));
+    if (!parent && numeric(c.reply_comment_total)>new Set(nested.map(r=>r.cid)).size)
+      replies.set(String(c.cid),Number(c.reply_comment_total));
   };
-  const listen=resp=>{
-    const url=new URL(resp.url());
-    if (url.origin!=='https://creator.douyin.com') return;
-    const curve=url.pathname.endsWith('/realtime/analysis/data_center');
-    if (!curve && !/\/comment\/list\/(select|reply)\/?$/.test(url.pathname)) return;
-    const job=resp.json().then(json=>{
-      if (json.status_code) return;
-      if (curve) {
-        const value=retention3((json.data||json).analysis_trend?.current_item);
-        if (value!==null) {work.play3s=value;work.play3sSource='retention';}
+  async function comments(parent='',expected=0) {
+    const cursors=new Set(),ids=new Set();
+    let cursor='0';
+    while (!cursors.has(cursor)) {
+      cursors.add(cursor);
+      const params={aid:2906,app_name:'aweme_creator_platform',device_platform:'webapp',cursor,count:10,
+        channel_id:618,app_id:2906,...(parent?{comment_id:parent,item_id:work.id}:
+          {aweme_id:work.id,keyword:'',sort_options:0,comment_select_options:0})};
+      const json=await getDetail(page,commentPath+(parent?'reply/':'select/'),params);
+      const list=json.comments??(numeric(json.total)===0?[]:null);
+      if (!Array.isArray(list)) throw Error('抖音评论列表异常，保留上次采集');
+      const before=ids.size;
+      for (const c of list) {
+        accept(c,parent);
+        if (String(c?.aweme_id)===work.id && c.cid) ids.add(String(c.cid));
+      }
+      onProgress(threads.size);
+      expected=Math.max(expected,numeric(json.total)??0);
+      if (!Number(json.has_more)) {
+        if (ids.size<expected) complete=false;
         return;
       }
-      if (!Array.isArray(json.comments)) return;
-      if (/\/select\/?$/.test(url.pathname)) {
-        received=true;hasMore=Number(json.has_more)!==0;total=numeric(json.total);topCount+=json.comments.length;
-      }
-      for (const c of json.comments) accept(c);
-    }).catch(()=>{}).finally(()=>pending.delete(job));
-    pending.add(job);
-  };
-  tab.on('response',listen);
-  const check=async()=>{
-    await assertCreatorReady(tab);
-    if (!new URL(tab.url()).pathname.endsWith('/'+work.id)) throw Error('作品详情不匹配');
-  };
-  try {
-    await tab.goto('https://creator.douyin.com/creator-micro/work-management/work-detail/'+work.id+'?tabKey=commentManagement',
-      {waitUntil:'domcontentloaded',timeout:25000});
-    await check();
-    const traffic=tab.getByText('流量分析',{exact:true}).first();
-    await traffic.waitFor({timeout:12000});
-    if (work.comments!==0) {
-      if (!received && !await tab.locator('[class*="comment-total-bar-"]').count())
-        await tab.getByText("评论管理",{exact:true}).first().click({timeout:3500});
-      let idle=0;
-      while (idle<5) {
-        await check();
-        const before=threads.size;
-        const more=tab.locator('[class*="comment-item-"]').getByText(/^(?:查看|展开|查看更多|继续展开)\s*\d*\s*条?回复$/).filter({visible:true}).first();
-        if (await more.count()) await more.click({timeout:2500});
-        else if (received && !hasMore) break;
-        else await tab.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
-        await tab.waitForTimeout(650);
-        await Promise.all([...pending]);
-        idle=threads.size>before?0:idle+1;
-      }
-      work.commentsComplete=received && !hasMore && (total===null || topCount>=total) && threads.size>=work.comments;
+      if (before===ids.size || json.cursor==null) break;
+      cursor=String(json.cursor);
+      await page.waitForTimeout(200);
     }
-    if (work.play3s==null && work.plays>0) {
-      await check();
-      await traffic.click({timeout:3500});
-      for (let i=0;i<14 && work.play3s==null;i++) await tab.waitForTimeout(400);
+    complete=false;
+  }
+  if (work.comments!==0) {
+    await comments();
+    for (const [id,count] of replies) {
+      await page.waitForTimeout(200);
+      await comments(id,count);
     }
-    await check();
-  } catch (err) {
-    if (!tab.isClosed()) {
-      try {await assertCreatorReady(tab);} catch (verification) {blocked=true;throw verification;}
-    }
-    if (/登录|验证|closed|disconnected/i.test(err.message)) {blocked=true;throw err;}
-    work.detailIncomplete=true;
-  } finally {
-    tab.off('response',listen);
-    await Promise.all([...pending]);
-    work.threads=[...threads.values()];
-    if (!blocked) await tab.close().catch(()=>{});
+  }
+  work.threads=[...threads.values()];
+  work.commentsComplete=complete && threads.size>=(work.comments??0);
+  if (work.play3s==null && work.plays>0) {
+    const json=await getDetail(page,trendPath,{user_id:'',item_id:work.id,analysis_type:1});
+    const data=json.data||json;
+    if (data.item_id!=null && String(data.item_id)!==work.id) throw Error('留存曲线与作品不匹配，保留上次采集');
+    const value=retention3(data.analysis_trend?.current_item);
+    if (value!==null) {work.play3s=value;work.play3sSource='retention';}
   }
 }
